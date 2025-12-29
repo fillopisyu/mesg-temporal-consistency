@@ -1,0 +1,90 @@
+[
+  {
+    "id": 1,
+    "word": "koşmuştu",
+    "expected": {
+      "root": "koş",
+      "tense": "past_narrative",
+      "aspect": "perfective",
+      "temporal_value": -2,
+      "description": "Ali önceden koşmuştu (hikaye geçmiş zaman)"
+    }
+  },
+  {
+    "id": 2,
+    "word": "koştu",
+    "expected": {
+      "root": "koş",
+      "tense": "past_definite",
+      "aspect": "perfective",
+      "temporal_value": -1,
+      "description": "Ali koştu (görülen geçmiş zaman)"
+    }
+  },
+  {
+    "id": 3,
+    "word": "koşuyor",
+    "expected": {
+      "root": "koş",
+      "tense": "progressive",
+      "aspect": "imperfective",
+      "temporal_value": 0,
+      "description": "Ali koşuyor (şimdi devam ediyor)"
+    }
+  },
+  {
+    "id": 4,
+    "word": "koşacak",
+    "expected": {
+      "root": "koş",
+      "tense": "future",
+      "aspect": "prospective",
+      "temporal_value": 1,
+      "description": "Ali koşacak (gelecek zaman)"
+    }
+  },
+  {
+    "id": 5,
+    "sentence": "Ali dün koşmuştu ama bugün yorgun.",
+    "description": "Zamansal sıralama: koşmuştu (-2) → yorgun (0)",
+    "expected_temporal_order": [-2, 0]
+  },
+  {
+    "id": 6,
+    "sentence": "Ahmet yemek yedi ve uyudu.",
+    "description": "Ardışık eylemler: yedi (-1) → uyudu (-1)",
+    "expected_verbs": ["yedi", "uyudu"],
+    "expected_temporal_order": [-1, -1]
+  },
+  {
+    "id": 7,
+    "sentence": "Yarın parkta koşacağım çünkü bugün hastayım.",
+    "description": "Gelecek plan ve şimdiki durum: hastayım (0) → koşacağım (+1)",
+    "expected_temporal_order": [0, 1]
+  },
+  {
+    "id": 8,
+    "word": "koşmamıştı",
+    "expected": {
+      "root": "koş",
+      "tense": "past_narrative",
+      "aspect": "perfective",
+      "polarity": "negative",
+      "temporal_value": -2,
+      "description": "Olumsuz hikaye geçmiş zaman"
+    }
+  },
+  {
+    "id": 9,
+    "sentence": "Ali öldü. Sonra ayağa kalktı.",
+    "description": "⚠️ ZAMANSAL TUTARSIZLIK: Ölü biri ayağa kalamaz!",
+    "expected_constraint_violation": true
+  },
+  {
+    "id": 10,
+    "sentence": "Mehmet 2 saat koştu ve 5 dakikada eve vardı.",
+    "description": "⚠️ SÜREİSTATİK TUTARSIZLIK: 2 saat koşan 5 dakikada varamaz",
+    "expected_duration_conflict": true
+  }
+]
+

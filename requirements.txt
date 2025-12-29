@@ -1,0 +1,74 @@
+# Core Dependencies
+python>=3.10
+
+# Morfololojik Analiz
+zeyrek>=0.1.4                    # Türkçe morfolojik analiz (Zemberek Python wrapper)
+jpype1>=1.4.1                    # Java-Python bridge
+
+# LLM ve NLP
+openai>=1.0.0                    # GPT-4 API
+google-generativeai>=0.8.0       # Google Gemini API (langchain uyumlu)
+anthropic>=0.7.0                 # Claude API (alternatif)
+langchain>=0.1.0                 # LLM orchestration
+langchain-community>=0.0.10
+transformers>=4.35.0             # HuggingFace modelleri
+torch>=2.0.0                     # PyTorch
+sentence-transformers>=2.2.0     # Embedding modelleri
+accelerate>=0.24.0               # Faster inference
+
+# Graf Veritabanı
+networkx>=3.2                    # Grafik işlemleri
+neo4j>=5.14.0                    # Graf DB sürücüsü
+py2neo>=2021.2.3                 # Neo4j Python API
+
+# Kısıt Çözücü
+python-constraint>=1.4.0         # Constraint satisfaction
+z3-solver>=4.12.0                # SMT solver (mantıksal kısıtlar)
+
+# API ve Web
+fastapi>=0.104.0                 # REST API
+uvicorn[standard]>=0.24.0        # ASGI server
+pydantic>=2.5.0                  # Veri validasyonu
+streamlit>=1.28.0                # Web UI
+
+# Veri İşleme
+pandas>=2.1.0                    # Veri manipülasyonu
+numpy>=1.24.0                    # Numerik işlemler
+datasets>=2.14.0                 # HuggingFace datasets
+jsonlines>=4.0.0                 # JSON Lines format
+
+# Doğal Dil İşleme
+spacy>=3.7.0                     # NLP araçları
+# spaCy Türkçe modeli: python -m spacy download tr_core_news_trf
+stanza>=1.7.0                    # Stanford NLP (alternatif)
+nltk>=3.8.0                      # Text processing
+regex>=2023.10.0                 # Gelişmiş regex
+
+# Vizualizasyon
+matplotlib>=3.8.0                # Plotting
+plotly>=5.18.0                   # İnteraktif grafikler
+graphviz>=0.20.0                 # Graf görselleştirme
+
+# Test ve Kalite
+pytest>=7.4.0                    # Test framework
+pytest-asyncio>=0.21.0           # Async testler
+pytest-cov>=4.1.0                # Coverage raporlama
+black>=23.11.0                   # Code formatter
+flake8>=6.1.0                    # Linter
+mypy>=1.7.0                      # Type checker
+
+# Utilities
+python-dotenv>=1.0.0             # Env değişkenleri (ÖNEMLİ: .env dosyası için)
+loguru>=0.7.0                    # Gelişmiş logging
+tqdm>=4.66.0                     # Progress bar
+pyyaml>=6.0.0                    # YAML parser
+requests>=2.31.0                 # HTTP istekleri
+
+# Monitoring
+wandb>=0.16.0                    # Experiment tracking (opsiyonel)
+tensorboard>=2.15.0              # Eğitim görselleştirme
+
+# Geliştirme Araçları
+jupyter>=1.0.0                   # Notebook
+ipython>=8.17.0                  # İnteraktif shell
+

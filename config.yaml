@@ -1,0 +1,225 @@
+# MESG Configuration File
+
+project:
+  name: "MESG - Morfoloji Destekli Olay-Durum Grafiği"
+  version: "0.1.0"
+  description: "Türkçe LLM'ler için zamansal tutarlılık sistemi"
+
+# Morfolojik Analiz Ayarları
+morphology:
+  engine: "zeyrek"  # zeyrek veya zemberek
+  cache_enabled: true
+  cache_size: 10000
+  
+  # İşlenecek morfolojik özellikler
+  features:
+    - tense          # Zaman (geçmiş, gelecek, şimdiki)
+    - aspect         # Görünüş (-miş, -mekte, -ecek)
+    - mood           # Kip (istek, gereklilik, şart)
+    - voice          # Çatı (edilgen, ettirgen)
+    - person         # Şahıs
+    - polarity       # Olumlu/olumsuz
+    
+  # Fiil kök normalizasyonu
+  normalize_stems: true
+
+# LLM Ayarları
+llm:
+  provider: "openai"  # openai, anthropic, ollama
+  model: "gpt-4-turbo-preview"
+  
+  generation:
+    temperature: 0.7
+    max_tokens: 2000
+    top_p: 0.95
+    frequency_penalty: 0.3
+    presence_penalty: 0.3
+    
+  # Event extraction için özel ayarlar
+  event_extraction:
+    model: "gpt-4"
+    temperature: 0.3  # Daha deterministik
+    max_tokens: 1000
+
+# Graf Veritabanı Ayarları
+graph:
+  backend: "networkx"  # networkx veya neo4j
+  
+  # Neo4j (production için)
+  neo4j:
+    enabled: false
+    uri: "bolt://localhost:7687"
+    database: "mesg"
+    
+  # NetworkX (development için)
+  networkx:
+    directed: true
+    multigraph: false
+    
+  # Graf yapısı
+  node_types:
+    - entity      # Varlıklar (Ali, Ayşe, araba)
+    - event       # Olaylar (koşmak, yemek)
+    - state       # Durumlar (yorgun, mutlu)
+    
+  edge_types:
+    - performs    # Varlık -> Olay
+    - has_state   # Varlık -> Durum
+    - precedes    # Olay -> Olay (zamansal sıra)
+    - causes      # Olay -> Durum (nedensellik)
+    
+  # Zaman damgası formatı
+  temporal:
+    unit: "discrete"  # discrete veya continuous
+    track_duration: true
+    track_frequency: true
+
+# Kısıt Çözücü Ayarları
+constraints:
+  engine: "python-constraint"  # python-constraint veya z3
+  strict_mode: true
+  
+  # Temel kısıt kuralları
+  rules:
+    # Yaşam döngüsü kısıtları
+    - name: "no_action_after_death"
+      type: "lifecycle"
+      description: "Ölü varlık eylem yapamaz"
+      priority: 1
+      
+    - name: "state_persistence"
+      type: "temporal"
+      description: "Durum değişimi için sebep gerekli"
+      priority: 2
+      
+    - name: "physical_impossibility"
+      type: "physical"
+      description: "Fiziksel olarak imkansız eylemler"
+      priority: 1
+      
+    - name: "temporal_ordering"
+      type: "temporal"
+      description: "Olaylar zamansal sırayı takip etmeli"
+      priority: 2
+      
+    - name: "location_consistency"
+      type: "spatial"
+      description: "Varlık aynı anda iki yerde olamaz"
+      priority: 1
+      
+  # Kısıt ihlali durumunda eylem
+  on_violation:
+    action: "block"  # block, warn, fix
+    log: true
+    notify: true
+    
+  # Performans
+  timeout: 30  # saniye
+  max_iterations: 1000
+
+# Pipeline Ayarları
+pipeline:
+  steps:
+    - name: "llm_generation"
+      enabled: true
+      
+    - name: "morphological_analysis"
+      enabled: true
+      
+    - name: "event_extraction"
+      enabled: true
+      
+    - name: "graph_construction"
+      enabled: true
+      
+    - name: "constraint_checking"
+      enabled: true
+      
+    - name: "post_processing"
+      enabled: true
+      
+  # Paralel işleme
+  parallel: false
+  workers: 4
+
+# Test ve Değerlendirme
+evaluation:
+  datasets:
+    - name: "timebench"
+      path: "data/datasets/timebench"
+      enabled: true
+      
+    - name: "discotrack"
+      path: "data/datasets/discotrack"
+      enabled: true
+      
+  metrics:
+    - temporal_consistency    # Zamansal tutarlılık %
+    - state_tracking_accuracy # Durum takip doğruluğu
+    - hallucination_rate     # Halüsinasyon oranı
+    - constraint_violations  # Kısıt ihlalleri
+    - coherence_score        # Tutarlılık skoru
+    
+  # Benchmark
+  benchmark:
+    iterations: 100
+    save_results: true
+    output_path: "results/"
+
+# Logging
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  
+  handlers:
+    console:
+      enabled: true
+      level: "INFO"
+      
+    file:
+      enabled: true
+      level: "DEBUG"
+      path: "logs/mesg.log"
+      rotation: "1 day"
+      retention: "7 days"
+      
+    # Structured logging
+    json:
+      enabled: false
+      path: "logs/mesg.json"
+
+# Cache Ayarları
+cache:
+  enabled: true
+  backend: "memory"  # memory, redis, disk
+  
+  morphology_cache: true
+  llm_cache: true
+  graph_cache: true
+  
+  ttl: 3600  # saniye
+
+# API Sunucu Ayarları
+api:
+  host: "0.0.0.0"
+  port: 8000
+  reload: true  # Development mode
+  workers: 1
+  
+  cors:
+    enabled: true
+    origins:
+      - "http://localhost:3000"
+      - "http://localhost:8501"  # Streamlit
+      
+  rate_limit:
+    enabled: true
+    requests_per_minute: 60
+
+# UI Ayarları
+ui:
+  streamlit:
+    port: 8501
+    theme: "dark"
+    show_debug: true
+

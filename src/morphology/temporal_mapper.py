@@ -195,3 +195,5 @@ class TemporalMapper:
         else:
             return "Uzak Gelecek"
 
+
+

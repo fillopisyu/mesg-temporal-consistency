@@ -112,3 +112,5 @@ def cache_key_generator(*args, **kwargs) -> str:
     # MD5 hash
     return hashlib.md5(key_string.encode('utf-8')).hexdigest()
 
+
+

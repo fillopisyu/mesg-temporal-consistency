@@ -279,3 +279,5 @@ def get_dependency_extractor(backend='spacy') -> DependencyBasedExtractor:
         _default_extractor = DependencyBasedExtractor(backend=backend)
     return _default_extractor
 
+
+

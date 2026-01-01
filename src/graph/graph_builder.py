@@ -12,6 +12,8 @@ from .models import (
 )
 from .extractors import SubjectExtractor, RelationExtractor
 from .ml_state_detector import get_hybrid_state_detector
+from .coreference_resolver import CoreferenceResolver
+from .spacy_subject_extractor import SpacySubjectExtractor
 
 
 class MESGraph:
@@ -38,6 +40,9 @@ class MESGraph:
         self.entities: Dict[str, EntityNode] = {}
         self.events: Dict[str, EventNode] = {}
         self.states: Dict[str, StateNode] = {}
+        
+        # Edge registry
+        self.edges: List[Edge] = []
         
         # Entity aliasları (zamir çözümleme için)
         self.entity_aliases: Dict[str, str] = {}  # alias → entity_id
@@ -81,6 +86,9 @@ class MESGraph:
             key=edge.id,
             data=edge
         )
+        
+        # Edge listesine de ekle
+        self.edges.append(edge)
         
         logger.debug(f"Edge eklendi: {edge}")
         return edge.id
@@ -191,14 +199,54 @@ class GraphBuilder:
     5. Edge oluşturma
     """
     
-    def __init__(self):
+    def __init__(self, use_stanza: bool = True, use_spacy: bool = False):
+        """
+        Args:
+            use_stanza: Stanza dependency parser kullan (varsayılan: True, EN İYİ)
+            use_spacy: spaCy kullan (varsayılan: False, Türkçe model yok)
+        """
         self.morphology = MorphologyAnalyzer()
         self.temporal_mapper = ContextualTemporalMapper()
-        self.subject_extractor = SubjectExtractor()
         self.relation_extractor = RelationExtractor()
         self.state_detector = get_hybrid_state_detector()  # ML + Pattern hybrid
         
-        logger.info("GraphBuilder başlatıldı")
+        # Coreference: Enhanced version kullan
+        try:
+            from .enhanced_coreference import EnhancedCoreferenceResolver
+            self.coreference_resolver = EnhancedCoreferenceResolver(use_stanza=use_stanza)
+            self.use_enhanced_coref = True
+            logger.info("EnhancedCoreferenceResolver yüklendi")
+        except Exception as e:
+            self.coreference_resolver = CoreferenceResolver()
+            self.use_enhanced_coref = False
+            logger.warning(f"Enhanced coref yüklenemedi, fallback: {e}")
+        
+        # Öncelik sırası: Stanza > spaCy > Kural tabanlı
+        self.use_stanza = False
+        self.use_spacy = False
+        
+        # 1. Stanza dene (en iyi)
+        if use_stanza:
+            try:
+                from .stanza_parser import StanzaSubjectExtractor
+                self.stanza_extractor = StanzaSubjectExtractor()
+                if self.stanza_extractor.is_available():
+                    self.use_stanza = True
+                    logger.info("GraphBuilder başlatıldı (Stanza + EnhancedCoref)")
+            except Exception as e:
+                logger.warning(f"Stanza yüklenemedi: {e}")
+        
+        # 2. spaCy dene (fallback)
+        if not self.use_stanza and use_spacy:
+            self.spacy_extractor = SpacySubjectExtractor()
+            if self.spacy_extractor.is_available():
+                self.use_spacy = True
+                logger.info("GraphBuilder başlatıldı (spaCy + coreference)")
+        
+        # 3. Kural tabanlı (son fallback)
+        self.subject_extractor = SubjectExtractor()
+        if not self.use_stanza and not self.use_spacy:
+            logger.info("GraphBuilder başlatıldı (rule-based + coreference)")
     
     def build_from_text(self, text: str) -> MESGraph:
         """
@@ -212,14 +260,99 @@ class GraphBuilder:
         """
         graph = MESGraph()
         
+        # Coreference resolver'ı sıfırla (yeni metin için)
+        if hasattr(self.coreference_resolver, 'reset'):
+            self.coreference_resolver.reset()
+        
         # Morfolojik analiz
         sentence_analyses = self.morphology.analyze_text(text)
+        
+        # Son bilinen entity (fallback için)
+        last_known_entity = None
         
         # Her cümleyi işle
         previous_event = None
         
-        for analysis in sentence_analyses:
-            sentence_graph = self._process_sentence(analysis, graph)
+        for idx, analysis in enumerate(sentence_analyses):
+            sentence = analysis.raw_text
+            
+            # Fiil şahıs ekini al (Zemberek'ten)
+            verb_person = None
+            if analysis.main_verb and analysis.main_verb.person:
+                verb_person = analysis.main_verb.person.value
+            
+            # EnhancedCoreference ile özne çöz
+            resolved_subject = None
+            coref_confidence = 0.0
+            
+            if self.use_enhanced_coref:
+                try:
+                    # Enhanced resolver kullan
+                    name, rtype, conf, is_ambig = self.coreference_resolver.process_sentence(
+                        sentence, 
+                        verb_person or '3sg'
+                    )
+                    if name and not is_ambig:
+                        resolved_subject = name
+                        coref_confidence = conf
+                        logger.debug(f"✅ EnhancedCoref: '{sentence[:30]}...' → {name} (conf={conf:.2f})")
+                except Exception as e:
+                    logger.debug(f"Enhanced coref hatası: {e}")
+            
+            # Fallback: Stanza nsubj kontrol et
+            if not resolved_subject and self.use_stanza:
+                try:
+                    subjects, stype, conf = self.stanza_extractor.extract_subject(
+                        sentence,
+                        {'person': verb_person}
+                    )
+                    
+                    # SADECE gerçek nsubj/ner_person kabul et
+                    if subjects and stype in ['nsubj', 'nsubj_propn', 'ner_person']:
+                        resolved_subject = subjects[0]
+                        coref_confidence = conf
+                        last_known_entity = resolved_subject
+                        logger.debug(f"✅ Stanza {stype}: '{sentence[:30]}...' → {resolved_subject}")
+                    else:
+                        # Stanza entity bulamadı
+                        logger.debug(f"⚠️ Stanza entity bulamadı: {sentence[:40]}")
+                        
+                        # Last known entity kullan
+                        if last_known_entity:
+                            resolved_subject = last_known_entity
+                            coref_confidence = 0.70
+                            logger.debug(f"   → Last entity: {last_known_entity}")
+                        elif verb_person:
+                            # Gizli özne (Ben/Sen/O)
+                            person_map = {'1sg': 'Ben', '2sg': 'Sen', '3sg': 'O',
+                                          '1pl': 'Biz', '2pl': 'Siz', '3pl': 'Onlar'}
+                            resolved_subject = person_map.get(verb_person, 'O')
+                            coref_confidence = 0.50
+                            logger.debug(f"   → Null subject: {resolved_subject}")
+                        
+                except Exception as e:
+                    logger.debug(f"Stanza hatası: {e}")
+            
+            # Hala bulunamadıysa → son bilinen entity veya fiil şahısından çıkar
+            if not resolved_subject:
+                if last_known_entity:
+                    resolved_subject = last_known_entity
+                    coref_confidence = 0.70
+                    logger.debug(f"⚠️ Fallback (son entity): {resolved_subject}")
+                elif verb_person:
+                    # Şahıs ekinden çıkar
+                    person_map = {'1sg': 'Ben', '2sg': 'Sen', '3sg': 'O', 
+                                  '1pl': 'Biz', '2pl': 'Siz', '3pl': 'Onlar'}
+                    resolved_subject = person_map.get(verb_person, 'O')
+                    coref_confidence = 0.50
+                    logger.debug(f"⚠️ Fallback (şahıs eki): {resolved_subject}")
+            
+            # Cümleyi işle
+            sentence_graph = self._process_sentence(
+                analysis, 
+                graph,
+                resolved_subject=resolved_subject
+            )
             
             # Ardışık olayları PRECEDES ile bağla
             if previous_event and sentence_graph.get('event'):
@@ -234,6 +367,12 @@ class GraphBuilder:
             
             if sentence_graph.get('event'):
                 previous_event = sentence_graph['event']
+                
+            # Son entity'yi güncelle
+            if sentence_graph.get('entity'):
+                entity_obj = graph.entities.get(sentence_graph['entity'])
+                if entity_obj and entity_obj.name not in ['O', 'Ben', 'Sen', 'Biz', 'Siz', 'Onlar']:
+                    last_known_entity = entity_obj.name
         
         logger.info(f"Graf oluşturuldu: {graph.get_node_count()}")
         return graph
@@ -241,10 +380,16 @@ class GraphBuilder:
     def _process_sentence(
         self,
         analysis: 'SentenceAnalysis',
-        graph: MESGraph
+        graph: MESGraph,
+        resolved_subject: Optional[str] = None  # Coreference'tan gelen çözümlenmiş özne
     ) -> Dict:
         """
         Tek cümleyi işle
+        
+        Args:
+            analysis: Morfolojik analiz sonucu
+            graph: MESGraph instance
+            resolved_subject: Coreference resolution'dan gelen özne (varsa)
         
         Returns:
             {'entity': entity_id, 'event': event_id, 'state': state_id, 'timestamp': float}
@@ -270,11 +415,18 @@ class GraphBuilder:
         discrete_temporal = self.temporal_mapper.get_discrete_value(adjusted_temporal)
         result['timestamp'] = discrete_temporal
         
-        # Özne çıkar
-        subject_name, subject_type = self.subject_extractor.extract_subject(
-            sentence,
-            main_verb
-        )
+        # Özne belirle: SADECE resolved_subject kullan (artık build_from_text'te belirleniyor)
+        if resolved_subject:
+            subject_name = resolved_subject
+            subject_type = 'resolved'
+            confidence = 0.85
+            logger.debug(f"✅ Resolved subject: {subject_name}")
+        else:
+            # Fallback: subject bulunamadı - "O" kullan
+            subject_name = 'O'
+            subject_type = 'unknown'
+            confidence = 0.30
+            logger.debug(f"⚠️ Subject bulunamadı, fallback='O'")
         
         # Entity node (özne)
         entity = graph.get_or_create_entity(

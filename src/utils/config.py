@@ -106,3 +106,5 @@ def get_config() -> Config:
     """Global konfigürasyon instance'ını al"""
     return _config
 
+
+

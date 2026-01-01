@@ -240,3 +240,5 @@ class TemporalQuery:
         
         return conflicts
 
+
+

@@ -160,3 +160,5 @@ class SentenceAnalysis:
         # TODO: Kısıt çözücü ile entegrasyon
         return False
 
+
+

@@ -22,7 +22,7 @@ class CommonsenseKnowledgeBase:
         'ye': ['tok', 'doygun'],
         'iç': ['tok'],
         'aç_kal': ['aç', 'zayıf'],
-        'hastalanç': ['hasta', 'zayıf'],
+        'hastalan': ['hasta', 'zayıf'],
         'iyileş': ['sağlıklı', 'zinde'],
         'öl': ['ölü'],  # Kritik!
         'yara_al': ['yaralı', 'acı_çek'],

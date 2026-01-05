@@ -5,12 +5,13 @@
 ![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![TurkTemp v2](https://img.shields.io/badge/TurkTemp%20v2-330%20examples-blue.svg)
-![Accuracy](https://img.shields.io/badge/STATE%20Accuracy-81.1%25-brightgreen.svg)
+![Gemini](https://img.shields.io/badge/Gemini-87.3%25-yellow.svg)
+![MESG](https://img.shields.io/badge/MESG-82.7%25-brightgreen.svg)
 ![LLM-Free](https://img.shields.io/badge/EVIDENTIAL-LLM--Free-orange.svg)
 
 **Türkçe Metinlerde Zamansal Tutarlılık Kontrolü**
 
-[Özellikler](#-özellikler) • [Sonuçlar](#-benchmark-sonuçları) • [Dataset](#-turktemp-v2-dataset) • [Kurulum](#-kurulum) • [Kullanım](#-kullanım) • [Mimari](#-sistem-mimarisi)
+[Sonuçlar](#-benchmark-sonuçları) • [Dataset](#-turktemp-v2-dataset) • [Kurulum](#-kurulum) • [Kullanım](#-kullanım) • [Mimari](#-sistem-mimarisi)
 
 </div>
 
@@ -18,24 +19,32 @@
 
 ## 📊 Benchmark Sonuçları
 
-### TurkTemp v2 Benchmark (330 örnek)
+### TurkTemp v2 - Gemini vs MESG Karşılaştırması (330 örnek)
 
-| Fenomen | MESG Accuracy | Örnek Sayısı |
-|---------|---------------|--------------|
-| **STATE** | **81.1%** | 164 |
-| PRODROP | 64.0% | 71 |
-| EVIDENTIAL | 80.4% | 95 |
+| Fenomen | Gemini 2.0 Flash | MESG | Fark |
+|---------|------------------|------|------|
+| **STATE** | **86.6%** (142/164) | 77.4% (127/164) | -9.1% |
+| **EVIDENTIAL** | 90.6% (87/96) | **91.7%** (88/96) | +1.0% |
+| **PRODROP** | **84.3%** (59/70) | 82.9% (58/70) | -1.4% |
+| **TOPLAM** | **87.3%** (288/330) | 82.7% (273/330) | -4.5% |
 
-### STATE Detaylı Sonuçlar (164 örnek)
+> 🔥 **MESG, EVIDENTIAL'da LLM'yi geçiyor!** (Suffix-based analiz daha güvenilir)
 
-| Sınıf | Precision | Recall | F1 | Support |
-|-------|-----------|--------|-----|---------|
-| CONSISTENT | 78% | 58% | 67% | 48 |
-| INCONSISTENT | 82% | **92%** | 87% | 99 |
-| AMBIGUOUS | 100% | **82%** | 90% | 17 |
-| **Overall** | | | | **81.1%** |
+### Confusion Matrix - STATE (164 örnek)
 
-> **INCONSISTENT %92 recall ile tutarsızlıkları tespit ediyor!**
+**Gemini:**
+| Expected \ Pred | CONSISTENT | INCONSISTENT | AMBIGUOUS |
+|-----------------|------------|--------------|-----------|
+| CONSISTENT | 44 | 4 | 0 |
+| INCONSISTENT | 3 | **94** | 2 |
+| AMBIGUOUS | 5 | 8 | 4 |
+
+**MESG:**
+| Expected \ Pred | CONSISTENT | INCONSISTENT | AMBIGUOUS |
+|-----------------|------------|--------------|-----------|
+| CONSISTENT | 26 | 22 | 0 |
+| INCONSISTENT | 6 | **92** | 1 |
+| AMBIGUOUS | 5 | 3 | 9 |
 
 ---
 
@@ -356,24 +365,44 @@ mesg-temporal-consistency/
 
 ---
 
-## 📈 Karşılaştırma: MESG vs LLM
+## 📈 Karşılaştırma: MESG vs Gemini
 
-### Neden MESG?
+### TurkTemp v2 Sonuçları (330 örnek)
 
-| Özellik | LLM (Gemini) | MESG |
-|---------|--------------|------|
-| **EVIDENTIAL** | ~35% | **80.4%** |
+| Özellik | Gemini 2.0 Flash | MESG |
+|---------|------------------|------|
+| **Toplam Accuracy** | **87.3%** | 82.7% |
+| **STATE** | **86.6%** | 77.4% |
+| **EVIDENTIAL** | 90.6% | **91.7%** |
+| **PRODROP** | **84.3%** | 82.9% |
 | **Explainability** | ❌ Black-box | ✅ Kural tabanlı |
 | **Cost** | $0.01/query | **$0** |
 | **Latency** | ~500ms | **~10ms** |
 | **Offline** | ❌ | ✅ (EVIDENTIAL) |
 | **Deterministic** | ❌ | ✅ |
 
-### EVIDENTIAL'da Fark Neden Bu Kadar Büyük?
+### Neden MESG Hala Önemli?
 
-Gemini: **~35%** vs MESG: **80.4%** (+45 puan)
+1. **EVIDENTIAL'da Üstün**: MESG %91.7 vs Gemini %90.6
+   - Suffix-based analiz (`-mIş` vs `-DI`) LLM'den daha güvenilir
+   
+2. **Maliyet & Hız**: 
+   - MESG: Ücretsiz, ~10ms
+   - Gemini: $0.01/sorgu, ~500ms
+   
+3. **Açıklanabilirlik**: 
+   - Hangi kuralın tetiklendiği açıkça görülüyor
+   - Hata analizi kolay
 
-LLM'ler Türkçe evidential marker'ları (`-mIş` vs `-DI`) semantik olarak anlayamıyor. Bizim suffix-based yaklaşımımız doğrudan morfolojik analiz yapıyor.
+4. **Offline Çalışma**: 
+   - EVIDENTIAL tamamen LLM-free
+   - İnternet bağlantısı gerektirmiyor
+
+### Gemini Nerede Daha İyi?
+
+- **AMBIGUOUS Tespiti**: Gemini edge case'lerde daha başarılı
+- **STATE Genel**: %86.6 vs %77.4 (Gemini +9.1 puan)
+- **Bağlam Anlama**: "Terminal hasta + aile toplantısı" gibi durumlar
 
 ---
 

@@ -45,6 +45,18 @@ class ContextualTemporalMapper:
         (r'(\d{1,2})\s*(Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s*(\d{4})',
          'absolute', 'parse_date'),
         
+        # Ay + Yıl formatı (Temmuz 1918, Kasım 1945)
+        (r'\b(Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s*(\d{4})',
+         'absolute', 'parse_month_year'),
+        
+        # Sadece ay adı (Mayıs, Haziran vb)
+        (r'\b(Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)(?:\'?ta|\'?te|\'?da|\'?de)?\b',
+         'absolute', 'parse_month'),
+        
+        # Saat formatı (04:00, 13:30 vb)
+        (r'\b(\d{1,2}):(\d{2})\b',
+         'absolute', 'parse_time'),
+        
         (r'(\d{4})\s*yılında', 'absolute', lambda m: -(datetime.now().year - int(m.group(1))) * 365),
         
         # === GÖRECELİ ZAMANLAR (SAYI + BİRİM) ===
@@ -146,6 +158,14 @@ class ContextualTemporalMapper:
                         temporal_offset = value_fn(match)
                     except Exception as e:
                         logger.warning(f"Zaman ifadesi parse hatası: {match.group(0)} - {e}")
+                        continue
+                elif isinstance(value_fn, str):
+                    # String ise method adı (parse_date, parse_month, parse_time)
+                    try:
+                        method = getattr(self, value_fn)
+                        temporal_offset = method(match)
+                    except Exception as e:
+                        logger.warning(f"Method çağrı hatası {value_fn}: {match.group(0)} - {e}")
                         continue
                 else:
                     temporal_offset = value_fn
@@ -251,18 +271,20 @@ class ContextualTemporalMapper:
     
     def parse_date(self, match: re.Match) -> float:
         """Tarih string'ini parse et"""
-        # TODO: Gelişmiş tarih parsing
-        # Şimdilik basit implementasyon
         try:
             day = int(match.group(1))
             month_name = match.group(2)
             year = int(match.group(3))
             
+            # Ay adlarını normalize et (büyük/küçük harf)
             months = {
-                'Ocak': 1, 'Şubat': 2, 'Mart': 3, 'Nisan': 4,
-                'Mayıs': 5, 'Haziran': 6, 'Temmuz': 7, 'Ağustos': 8,
-                'Eylül': 9, 'Ekim': 10, 'Kasım': 11, 'Aralık': 12
+                'ocak': 1, 'şubat': 2, 'mart': 3, 'nisan': 4,
+                'mayıs': 5, 'haziran': 6, 'temmuz': 7, 'ağustos': 8,
+                'eylül': 9, 'ekim': 10, 'kasım': 11, 'aralık': 12
             }
+            
+            # Büyük harf versiyonları da ekle
+            months.update({k.capitalize(): v for k, v in months.items()})
             
             month = months.get(month_name, 1)
             target_date = datetime(year, month, day)
@@ -270,8 +292,77 @@ class ContextualTemporalMapper:
             
             return -delta.days  # Negatif = geçmiş
         
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Tarih parse hatası: {e} (text: {match.group(0)})")
             return -365  # Varsayılan: ~1 yıl önce
+    
+    def parse_month_year(self, match: re.Match) -> float:
+        """Ay + Yıl formatını parse et (Temmuz 1918)"""
+        try:
+            month_name = match.group(1)
+            year = int(match.group(2))
+            
+            months = {
+                'ocak': 1, 'şubat': 2, 'mart': 3, 'nisan': 4,
+                'mayıs': 5, 'haziran': 6, 'temmuz': 7, 'ağustos': 8,
+                'eylül': 9, 'ekim': 10, 'kasım': 11, 'aralık': 12
+            }
+            months.update({k.capitalize(): v for k, v in months.items()})
+            
+            month = months.get(month_name, 1)
+            # Ay ortası (15. gün) referans
+            target_date = datetime(year, month, 15)
+            delta = datetime.now() - target_date
+            
+            return -delta.days
+        
+        except Exception as e:
+            logger.warning(f"Ay+Yıl parse hatası: {e} (text: {match.group(0)})")
+            return -365
+    
+    def parse_month(self, match: re.Match) -> float:
+        """Sadece ay adı parse et (Mayıs, Haziran vb)"""
+        try:
+            month_name = match.group(1)
+            
+            months = {
+                'ocak': 1, 'şubat': 2, 'mart': 3, 'nisan': 4,
+                'mayıs': 5, 'haziran': 6, 'temmuz': 7, 'ağustos': 8,
+                'eylül': 9, 'ekim': 10, 'kasım': 11, 'aralık': 12
+            }
+            months.update({k.capitalize(): v for k, v in months.items()})
+            
+            month_num = months.get(month_name, datetime.now().month)
+            current_year = datetime.now().year
+            current_month = datetime.now().month
+            
+            # Ay ortası (15. gün) referans
+            target_date = datetime(current_year, month_num, 15)
+            delta = datetime.now() - target_date
+            
+            return -delta.days
+        
+        except Exception as e:
+            logger.warning(f"Ay parse hatası: {e} (text: {match.group(0)})")
+            return 0
+    
+    def parse_time(self, match: re.Match) -> float:
+        """Saat formatını parse et (04:00, 13:30 vb)"""
+        try:
+            hour = int(match.group(1))
+            minute = int(match.group(2))
+            
+            # Bugünkü tarihte bu saati oluştur
+            now = datetime.now()
+            target_time = datetime(now.year, now.month, now.day, hour, minute)
+            delta = now - target_time
+            
+            # Gün cinsinden dön
+            return -delta.total_seconds() / 86400
+        
+        except Exception as e:
+            logger.warning(f"Saat parse hatası: {e} (text: {match.group(0)})")
+            return 0
 
 
 # Global instance (convenience)

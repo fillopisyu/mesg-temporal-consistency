@@ -133,6 +133,17 @@ class RuleEngine:
             check_function=self._check_causal_consistency,
             category="logical"
         ))
+        
+        # === 5. STATE-ACTION UYUMSUZLUK KURALLARI ===
+        
+        self.register_rule(ConstraintRule(
+            id="state_action_incompatibility",
+            name="Durum-Eylem Uyumsuzluğu",
+            description="Belirli durumlar belirli eylemleri imkansız kılar (bebek konuşamaz, emekli çalışamaz vb.)",
+            priority=RulePriority.CRITICAL,
+            check_function=self._check_state_action_incompatibility,
+            category="semantic"
+        ))
     
     def register_rule(self, rule: ConstraintRule):
         """Yeni kural ekle"""
@@ -439,6 +450,93 @@ class RuleEngine:
                             'timestamp': state.timestamp,
                             'message': f"{entity.name} kalıcı '{perm_state.state_name}' durumundan sonra '{state.state_name}' olamaz"
                         })
+        
+        return violations
+    
+    def _check_state_action_incompatibility(self, graph, context) -> List[Dict]:
+        """
+        State-Action Uyumsuzluk Kontrolü (Semantic Embedding Tabanlı)
+        
+        YAKLAŞIM:
+        1. Sentence-Transformers kullanarak cümleleri embedding'e dönüştür
+        2. Önceden tanımlı state-action uyumsuzluk pattern'leri ile karşılaştır
+        3. Cosine similarity > threshold ise uyumsuzluk tespit et
+        
+        Bu yaklaşım keyword matching'den farklı olarak:
+        - "konuştu" ve "sohbet etti" aynı şekilde algılanır
+        - "doğdu" ve "dünyaya geldi" aynı state olarak algılanır
+        - Yeni kelimeler/ifadeler için yeni kural yazmaya gerek yok
+        """
+        violations = []
+        
+        # Orijinal metni al
+        original_text = context.get('original_text', '')
+        
+        if not original_text:
+            return violations
+        
+        try:
+            # Semantic checker'ı import et ve kullan
+            from .semantic_checker import check_semantic_compatibility
+            
+            # Semantic kontrol yap
+            semantic_violations = check_semantic_compatibility(original_text)
+            
+            # Sonuçları violation formatına dönüştür
+            for sv in semantic_violations:
+                violations.append({
+                    'rule_id': sv.get('rule_id', 'semantic_state_action_incompatibility'),
+                    'severity': sv.get('severity', 'critical'),
+                    'state': sv.get('state', 'unknown'),
+                    'state_sentence': sv.get('state_sentence', ''),
+                    'action_sentence': sv.get('action_sentence', ''),
+                    'state_similarity': sv.get('state_similarity', 0),
+                    'action_similarity': sv.get('action_similarity', 0),
+                    'message': sv.get('message', 'Semantic state-action incompatibility detected')
+                })
+            
+            logger.debug(f"Semantic checker found {len(violations)} violations")
+            
+        except Exception as e:
+            logger.warning(f"Semantic checker error, falling back to keyword: {e}")
+            # Fallback: Basit keyword matching
+            violations.extend(self._fallback_keyword_check(original_text))
+        
+        return violations
+    
+    def _fallback_keyword_check(self, text: str) -> List[Dict]:
+        """Fallback keyword-based check when semantic checker fails"""
+        violations = []
+        
+        def normalize(s):
+            if not s:
+                return ''
+            return s.lower().replace('ö', 'o').replace('ü', 'u').replace('ş', 's').replace('ı', 'i').replace('ğ', 'g').replace('ç', 'c')
+        
+        text_norm = normalize(text)
+        
+        patterns = [
+            {
+                'state': ['dogdu', 'dunyaya geldi'],
+                'actions': ['konustu', 'yurudu', 'kostu', 'araba', 'sinav'],
+                'msg': 'Bebek bu eylemi yapamaz'
+            },
+            {
+                'state': ['emekli'],
+                'actions': ['ise gitti', 'mesai', 'vardiya'],
+                'msg': 'Emekli çalışamaz'
+            }
+        ]
+        
+        for p in patterns:
+            has_state = any(s in text_norm for s in p['state'])
+            has_action = any(a in text_norm for a in p['actions'])
+            if has_state and has_action:
+                violations.append({
+                    'rule_id': 'fallback_keyword',
+                    'severity': 'high',
+                    'message': p['msg']
+                })
         
         return violations
 

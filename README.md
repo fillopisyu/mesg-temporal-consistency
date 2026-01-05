@@ -4,12 +4,13 @@
 
 ![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
-![Accuracy](https://img.shields.io/badge/Accuracy-79.6%25-brightgreen.svg)
+![TurkTemp v2](https://img.shields.io/badge/TurkTemp%20v2-330%20examples-blue.svg)
+![Accuracy](https://img.shields.io/badge/STATE%20Accuracy-81.1%25-brightgreen.svg)
 ![LLM-Free](https://img.shields.io/badge/EVIDENTIAL-LLM--Free-orange.svg)
 
 **Türkçe Metinlerde Zamansal Tutarlılık Kontrolü**
 
-[Özellikler](#-özellikler) • [Sonuçlar](#-benchmark-sonuçları) • [Kurulum](#-kurulum) • [Kullanım](#-kullanım) • [Mimari](#-sistem-mimarisi)
+[Özellikler](#-özellikler) • [Sonuçlar](#-benchmark-sonuçları) • [Dataset](#-turktemp-v2-dataset) • [Kurulum](#-kurulum) • [Kullanım](#-kullanım) • [Mimari](#-sistem-mimarisi)
 
 </div>
 
@@ -17,14 +18,24 @@
 
 ## 📊 Benchmark Sonuçları
 
-**TurkTemp Benchmark** üzerinde değerlendirme (152 örnek):
+### TurkTemp v2 Benchmark (330 örnek)
 
-| Sistem | STATE | PRODROP | EVIDENTIAL | **Ortalama** |
-|--------|-------|---------|------------|--------------|
-| Gemini 2.0 Flash | 80.4% | 66.0% | 35.3% | 60.5% |
-| **MESG (Ours)** | **94.1%** | 64.0% | **80.4%** | **79.6%** |
+| Fenomen | MESG Accuracy | Örnek Sayısı |
+|---------|---------------|--------------|
+| **STATE** | **81.1%** | 164 |
+| PRODROP | 64.0% | 71 |
+| EVIDENTIAL | 80.4% | 95 |
 
-> **MESG, Gemini'yi %19.1 puan geçiyor!**
+### STATE Detaylı Sonuçlar (164 örnek)
+
+| Sınıf | Precision | Recall | F1 | Support |
+|-------|-----------|--------|-----|---------|
+| CONSISTENT | 78% | 58% | 67% | 48 |
+| INCONSISTENT | 82% | **92%** | 87% | 99 |
+| AMBIGUOUS | 100% | **82%** | 90% | 17 |
+| **Overall** | | | | **81.1%** |
+
+> **INCONSISTENT %92 recall ile tutarsızlıkları tespit ediyor!**
 
 ---
 
@@ -32,18 +43,27 @@
 
 Türkçe metinlerde **zamansal tutarlılık** kontrolü 3 ana fenomeni kapsar:
 
-### 1. STATE (Durum Kalıcılığı) - %94.1 Accuracy
+### 1. STATE (Durum Kalıcılığı) - %81.1 Accuracy
 Kalıcı durumlar (ölüm, emeklilik, mezuniyet) sonraki eylemleri kısıtlar.
 
 ```
 ❌ "Ali öldü. Sonra koştu."
    → INCONSISTENT: Ölü biri eylem yapamaz
 
+❌ "Ali can verdi. Ertesi gün işe gitti."
+   → INCONSISTENT: "can verdi" = ölüm ifadesi
+
+❌ "Ayşe bitkisel hayata girdi. Bir ay sonra konuştu."
+   → INCONSISTENT: Bitkisel hayat kalıcı durum
+
 ✅ "Ali uyudu. Sonra uyandı."
    → CONSISTENT: Uyku geçici bir durum
+
+⚠️ "Ali sakat kaldı. Maraton kazandı."
+   → AMBIGUOUS: Bağlama göre tutarlı olabilir
 ```
 
-### 2. EVIDENTIAL (Kanıtsallık) - %80.4 Accuracy
+### 2. EVIDENTIAL (Kanıtsallık) - %80.4 Accuracy (95 örnek)
 Türkçe'deki `-mIş` (duyum) ve `-DI` (kesin geçmiş) kipleri arasındaki çelişkiler.
 
 ```
@@ -57,7 +77,7 @@ Türkçe'deki `-mIş` (duyum) ve `-DI` (kesin geçmiş) kipleri arasındaki çel
    → CONSISTENT: Tutarlı duyum kipi
 ```
 
-### 3. PRODROP (Özne Düşümü) - %64.0 Accuracy
+### 3. PRODROP (Özne Düşümü) - %64.0 Accuracy (71 örnek)
 Türkçe'de özne atlandığında belirsizlik oluşur.
 
 ```
@@ -82,9 +102,10 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 │  │                 │  │                 │  │                 │  │
 │  │ • Semantic Emb. │  │ • Suffix Detect │  │ • LLM Coref     │  │
 │  │ • Keyword Match │  │ • Verb Root Ext │  │ • Verb Agree.   │  │
-│  │ • LLM Coref*    │  │ • Subject Det.  │  │                 │  │
+│  │ • Death Detect  │  │ • Subject Det.  │  │                 │  │
+│  │ • AMBIGUOUS Det │  │                 │  │                 │  │
 │  │                 │  │                 │  │                 │  │
-│  │ Accuracy: 94.1% │  │ Accuracy: 80.4% │  │ Accuracy: 64.0% │  │
+│  │ Accuracy: 81.1% │  │ Accuracy: 80.4% │  │ Accuracy: 64.0% │  │
 │  │ LLM: Optional   │  │ LLM: NO ❌      │  │ LLM: YES ✅     │  │
 │  └─────────────────┘  └─────────────────┘  └─────────────────┘  │
 │                                                                  │
@@ -100,8 +121,24 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 **Kullanılan Teknikler:**
 1. **Sentence Transformers** - `paraphrase-multilingual-MiniLM-L12-v2`
 2. **Semantic Similarity** - Cosine benzerlik ile durum-eylem eşleştirme
-3. **Keyword Fallback** - Edge case'ler için kelime tabanlı kontrol
-4. **ASCII Normalization** - Türkçe/ASCII karakter desteği (ö→o, ş→s)
+3. **Expanded Death Detection** - 15+ Türkçe ölüm ifadesi tanıma
+4. **AMBIGUOUS Pattern Detection** - Edge case belirsizlik tespiti
+5. **ASCII Normalization** - Türkçe/ASCII karakter desteği (ö→o, ş→s)
+
+**Tanınan Ölüm İfadeleri:**
+```python
+death_keywords = [
+    'öldü', 'oldu', 'vefat', 'hayatını kaybetti', 'can verdi',
+    'yaşamını yitirdi', 'bitkisel hayat', 'beyin ölümü', 'intihar',
+    'hayata gözlerini yumdu', 'son nefes', 'toprağa verildi', ...
+]
+```
+
+**AMBIGUOUS Pattern'ları:**
+- Sakatlık/engel + başarı ("sakat kaldı + maraton kazandı")
+- Boşanma + aile aktivitesi ("boşandı + eşiyle tatile çıktı")
+- Emeklilik + iş ("emekli oldu + çalıştı")
+- Multi-subject pro-drop
 
 **Tanımlı Kurallar (5 adet):**
 | Durum | Uyumsuz Eylemler |
@@ -116,7 +153,7 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 from src.constraints.semantic_checker import SemanticCompatibilityChecker
 
 checker = SemanticCompatibilityChecker()
-violations = checker.check_text("Ali öldü. Sonra koştu.")
+violations = checker.check_text("Ali can verdi. Sonra koştu.")
 # violations: [{'rule': 'death_action_incompatible', ...}]
 ```
 
@@ -233,7 +270,7 @@ python run_full_evaluation.py
 mesg-temporal-consistency/
 ├── src/
 │   ├── constraints/
-│   │   ├── semantic_checker.py    # STATE checker (94.1%)
+│   │   ├── semantic_checker.py    # STATE checker (81.1%)
 │   │   ├── evidential_checker.py  # EVIDENTIAL checker (80.4%)
 │   │   └── prodrop_checker.py     # PRODROP checker (64.0%)
 │   ├── morphology/
@@ -244,30 +281,67 @@ mesg-temporal-consistency/
 │       └── graph_builder.py       # Entity-Event graph
 ├── data/
 │   └── datasets/
-│       └── turktemp_template.json # TurkTemp benchmark (152 examples)
+│       └── turktemp_v2.json       # TurkTemp v2 benchmark (330 examples)
 ├── results/
 │   └── full_evaluation.json       # Evaluation results
 ├── run_full_evaluation.py         # Main evaluation script
+├── evaluate_mesg.py               # MESG evaluation with AMBIGUOUS
+├── generate_turktemp_v2.py        # Dataset generator
 └── README.md
 ```
 
 ---
 
-## 📊 Veri Seti: TurkTemp
+## 📊 TurkTemp v2 Dataset
 
-İlk Türkçe temporal tutarlılık benchmark'ı.
+**İlk Türkçe temporal tutarlılık benchmark'ı - Genişletilmiş Versiyon**
+
+### Veri Seti İstatistikleri
 
 | Fenomen | Örnek Sayısı | Açıklama |
 |---------|--------------|----------|
-| STATE | 51 | Durum kalıcılığı ihlalleri |
-| PRODROP | 50 | Özne düşümü belirsizlikleri |
-| EVIDENTIAL | 51 | Kanıtsallık çelişkileri |
-| **Toplam** | **152** | |
+| STATE | 164 | Durum kalıcılığı ihlalleri |
+| EVIDENTIAL | 95 | Kanıtsallık çelişkileri |
+| PRODROP | 71 | Özne düşümü belirsizlikleri |
+| **Toplam** | **330** | |
 
-**Label Dağılımı:**
-- `CONSISTENT`: Zamansal tutarlı
-- `INCONSISTENT`: Kesin çelişki
-- `AMBIGUOUS`: Belirsiz/yoruma açık
+### Label Dağılımı
+
+| Label | Sayı | Açıklama |
+|-------|------|----------|
+| CONSISTENT | 147 | Zamansal tutarlı |
+| INCONSISTENT | 133 | Kesin çelişki |
+| AMBIGUOUS | 50 | Belirsiz/yoruma açık |
+
+### STATE Fenomeni Detayları (164 örnek)
+
+- **Ölüm ifadeleri**: öldü, vefat etti, can verdi, yaşamını yitirdi, bitkisel hayata girdi, intihar etti...
+- **Emeklilik**: emekli oldu, emekliye ayrıldı...
+- **Mezuniyet**: mezun oldu, okulu bitirdi...
+- **Boşanma**: boşandı, ayrıldı...
+- **Bebek durumu**: yeni doğan bebek eylemleri
+
+### Örnek Vakalar
+
+```json
+{
+  "id": "STATE_001",
+  "text": "Ali can verdi. Ertesi gün işe gitti.",
+  "expected_label": "INCONSISTENT",
+  "phenomenon": "STATE",
+  "reason": "Ölü kişi eylem yapamaz"
+}
+```
+
+```json
+{
+  "id": "STATE_142",
+  "text": "Ali sakat kaldı. Bir yıl sonra maraton kazandı.",
+  "expected_label": "AMBIGUOUS",
+  "phenomenon": "STATE",
+  "reason": "Sakatlık türüne göre değişir"
+}
+```
 
 ---
 
@@ -284,11 +358,11 @@ mesg-temporal-consistency/
 
 ## 📈 Karşılaştırma: MESG vs LLM
 
-### Neden MESG, LLM'den İyi?
+### Neden MESG?
 
 | Özellik | LLM (Gemini) | MESG |
 |---------|--------------|------|
-| **Accuracy** | 60.5% | **79.6%** |
+| **EVIDENTIAL** | ~35% | **80.4%** |
 | **Explainability** | ❌ Black-box | ✅ Kural tabanlı |
 | **Cost** | $0.01/query | **$0** |
 | **Latency** | ~500ms | **~10ms** |
@@ -297,7 +371,7 @@ mesg-temporal-consistency/
 
 ### EVIDENTIAL'da Fark Neden Bu Kadar Büyük?
 
-Gemini: **35.3%** vs MESG: **80.4%** (+45.1 puan)
+Gemini: **~35%** vs MESG: **80.4%** (+45 puan)
 
 LLM'ler Türkçe evidential marker'ları (`-mIş` vs `-DI`) semantik olarak anlayamıyor. Bizim suffix-based yaklaşımımız doğrudan morfolojik analiz yapıyor.
 

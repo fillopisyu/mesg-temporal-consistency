@@ -198,14 +198,24 @@ class SemanticCompatibilityChecker:
             StateActionIncompatibility(
                 state_description="ölmüş kişi",
                 state_examples=[
-                    "öldü", "vefat etti", "hayatını kaybetti",
-                    "yaşamını yitirdi", "aramızdan ayrıldı",
-                    "ölüm haberi geldi", "defnedildi"
+                    "öldü", "vefat etti", "hayatını kaybetti", "hayatini kaybetti",
+                    "yaşamını yitirdi", "yasamini yitirdi", "aramızdan ayrıldı",
+                    "ölüm haberi geldi", "defnedildi",
+                    "can verdi", "son nefesini verdi",
+                    "bitkisel hayata girdi", "bitkisel hayatta",
+                    "hayata gözlerini yumdu", "gözlerini yumdu",
+                    "ebediyete intikal etti", "ahirete göçtü",
+                    "kazada öldü", "hastalıktan öldü"
                 ],
                 incompatible_actions=[
-                    "konuştu", "yürüdü", "koştu", "güldü", "ağladı",
-                    "yemek yedi", "su içti", "uyudu", "uyandı",
-                    "çalıştı", "oynadı", "dans etti", "toplantıya katıldı"
+                    "konuştu", "konustu", "yürüdü", "yurdu", "koştu", "kostu",
+                    "güldü", "guldu", "ağladı", "agladi",
+                    "yemek yedi", "su içti", "su icti", "uyudu", "uyandı", "uyandi",
+                    "çalıştı", "calisti", "oynadı", "oynadi",
+                    "dans etti", "toplantıya katıldı", "toplantiya katildi",
+                    "alışveriş yaptı", "alisveris yapti",
+                    "bisiklete bindi", "araba sürdü", "araba surdu",
+                    "kitap okudu", "kahve içti", "kahve icti"
                 ],
                 reason="Ölü bir kişi hiçbir eylem gerçekleştiremez",
                 severity='critical'
@@ -344,7 +354,13 @@ class SemanticCompatibilityChecker:
                 death_blacklist = ['dinlendi', 'oturdu', 'kalktı', 'yoruldu', 'uyudu']
                 if any(bl in text_lower for bl in death_blacklist):
                     # Only allow if death-related keywords are present
-                    if not any(kw in text_lower for kw in ['öldü', 'vefat', 'ölüm', 'hayatını kaybetti']):
+                    death_keywords = [
+                        'öldü', 'oldu', 'vefat', 'ölüm', 'hayatını kaybetti', 'hayatini kaybetti',
+                        'can verdi', 'yaşamını yitirdi', 'yasamini yitirdi', 
+                        'bitkisel hayat', 'ebediyete', 'ahirete', 'son nefes',
+                        'hayata gözlerini', 'gözlerini yumdu'
+                    ]
+                    if not any(kw in text_lower for kw in death_keywords):
                         continue
             
             # Find best state match for each sentence

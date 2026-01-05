@@ -68,6 +68,8 @@ class SemanticStateDetector:
                 'öldü', 'can verdi', 'hayatını kaybetti', 'vefat etti',
                 'son nefesini verdi', 'ruhunu teslim etti', 'göçtü',
                 'aramızdan ayrıldı', 'ebediyete intikal etti', 'yaşamını yitirdi',
+                # ASCII varyantları
+                'hayatini kaybetti', 'yasamini yitirdi', 'oldu',
                 'toprağa verildi', 'defnedildi', 'cenazesi kaldırıldı',
                 'ölmüş', 'ölen', 'merhum', 'rahmetli', 'müteveffa',
                 'katledildi', 'öldürüldü', 'infaz edildi', 'idam edildi',
@@ -99,7 +101,8 @@ class SemanticStateDetector:
             'phrases': [
                 'ağır yaralandı', 'can çekişiyor', 'yoğun bakımda',
                 'hayati tehlikesi var', 'durumu kritik', 'komada',
-                'bitkisel hayatta', 'felç geçirdi', 'kıpırdayamıyor'
+                'bitkisel hayatta', 'bitkisel hayata girdi', 'felç geçirdi', 'kıpırdayamıyor',
+                'yatağa mahkum', 'hareket edemiyor', 'ölüm döşeğinde'
             ],
             'verb_roots': ['yaralan', 'felç']
         },
@@ -419,7 +422,7 @@ class SemanticStateDetector:
             if semantic_result:
                 state_info = self.STATE_DEFINITIONS.get(semantic_result.state_name, {})
                 is_critical = state_info.get('is_critical', False)
-                if is_critical and semantic_result.source == 'semantic_similarity' and semantic_result.confidence < 0.75:
+                if is_critical and semantic_result.source == 'semantic_similarity' and semantic_result.confidence < 0.60:
                     logger.debug(
                         f"Skip low-confidence critical state: {semantic_result.state_name} "
                         f"(conf={semantic_result.confidence:.2f})"

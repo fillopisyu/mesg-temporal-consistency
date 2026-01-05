@@ -26,13 +26,24 @@ except ImportError:
     SENTENCE_TRANSFORMERS_AVAILABLE = False
     logger.warning("sentence-transformers not available, falling back to basic mode")
 
-# LLM Coreference support
+# LLM Coreference support - use direct import to avoid heavy dependencies
 try:
-    from src.graph.llm_coreference import LLMCoreferenceResolver, CachedLLMCoref
+    # Direct import to bypass src/graph/__init__.py which loads transformers
+    import importlib.util
+    import os
+    
+    # Load llm_coreference directly
+    coref_path = os.path.join(os.path.dirname(__file__), '..', 'graph', 'llm_coreference.py')
+    spec = importlib.util.spec_from_file_location("llm_coreference", coref_path)
+    llm_coreference = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(llm_coreference)
+    
+    LLMCoreferenceResolver = llm_coreference.LLMCoreferenceResolver
+    CachedLLMCoref = llm_coreference.CachedLLMCoref
     LLM_COREF_AVAILABLE = True
-except ImportError:
+except Exception as e:
     LLM_COREF_AVAILABLE = False
-    logger.info("LLM coreference not available, using basic subject tracking")
+    logger.info(f"LLM coreference not available: {e}")
 
 
 @dataclass
@@ -398,40 +409,82 @@ class SemanticCompatibilityChecker:
                 'message': f"'{sentences[best_match['state_idx']]}' durumundan sonra '{sentences[best_match['action_idx']]}' eylemi uyumsuz{subject_info}: {incomp.reason}"
             })
         
+        # ALSO run fallback keyword check as supplement
+        # This catches edge cases that semantic similarity misses
+        fallback_violations = self._fallback_check(text)
+        
+        # Add fallback violations that weren't already caught
+        if not violations and fallback_violations:
+            violations.extend(fallback_violations)
+        
         return violations
     
     def _fallback_check(self, text: str) -> List[Dict]:
-        """Fallback keyword-based check when embeddings not available"""
+        """
+        Fallback keyword-based check when embeddings not available.
+        Also used as supplementary check for edge cases.
+        
+        Supports both Turkish characters and ASCII variants.
+        """
         violations = []
         text_lower = text.lower()
         
-        # Simple keyword patterns
+        # Normalize Turkish characters to ASCII for matching
+        def normalize(s):
+            replacements = {
+                'ı': 'i', 'ğ': 'g', 'ü': 'u', 'ş': 's', 'ö': 'o', 'ç': 'c',
+                'İ': 'i', 'Ğ': 'g', 'Ü': 'u', 'Ş': 's', 'Ö': 'o', 'Ç': 'c'
+            }
+            for tr, en in replacements.items():
+                s = s.replace(tr, en)
+            return s
+        
+        text_normalized = normalize(text_lower)
+        
+        # Comprehensive keyword patterns - both Turkish and ASCII
         patterns = [
             {
-                'state_keywords': ['doğdu', 'dünyaya geldi'],
-                'action_keywords': ['konuştu', 'yürüdü', 'koştu', 'araba', 'sınav'],
+                'state_keywords': ['doğdu', 'dogdu', 'dünyaya geldi', 'dunyaya geldi', 'bebek olarak'],
+                'action_keywords': ['konuştu', 'konustu', 'yürüdü', 'yurudu', 'koştu', 'kostu', 
+                                   'araba kullandı', 'araba kullandi', 'sınava', 'sinava', 
+                                   'okula gitti', 'ders', 'evlendi', 'çalıştı', 'calisti'],
                 'message': 'Yeni doğmuş bebek bu eylemi yapamaz'
             },
             {
-                'state_keywords': ['emekli oldu', 'emekliye ayrıldı'],
-                'action_keywords': ['işe gitti', 'mesaiye', 'vardiya', 'toplantı'],
-                'message': 'Emekli kişi çalışma eylemi yapamaz'
+                'state_keywords': ['emekli oldu', 'emekliye ayrıldı', 'emekliye ayrildi'],
+                'action_keywords': ['işe gitti', 'ise gitti', 'mesaiye', 'mesaiye kaldı', 'mesaiye kaldi',
+                                   'vardiya', 'toplantıya katıldı', 'toplantiya katildi',
+                                   'ofise gitti', 'çalışmaya gitti', 'calismaya gitti'],
+                'message': 'Emekli kişi aktif çalışma eylemi yapamaz'
             },
             {
-                'state_keywords': ['mezun oldu', 'diplomasını aldı'],
-                'action_keywords': ['sınava girdi', 'ders aldı'],
-                'message': 'Mezun öğrenci statüsünde eylem yapamaz'
+                'state_keywords': ['mezun oldu', 'diplomasını aldı', 'diplomasini aldi', 
+                                   'okulu bitirdi', 'üniversiteyi bitirdi', 'universiteyi bitirdi'],
+                'action_keywords': ['sınava girdi', 'sinava girdi', 'ders aldı', 'ders aldi',
+                                   'okula gitti', 'ödev', 'odev', 'kayıt', 'kayit', 'vize', 'final'],
+                'message': 'Mezun olduktan sonra öğrenci eylemleri yapılamaz'
             },
             {
-                'state_keywords': ['boşandı', 'ayrıldı'],
-                'action_keywords': ['evliliğini sürdürdü', 'eşiyle'],
-                'message': 'Boşanmış kişi evlilik eylemi yapamaz'
+                'state_keywords': ['boşandı', 'bosandi', 'ayrıldı', 'ayrildi', 'evliliği bitti'],
+                'action_keywords': ['evliliğini sürdürdü', 'evliligini', 'eşiyle', 'esiyle',
+                                   'nikah yaptı', 'nikah yapti', 'evlendi', 'düğün', 'dugun',
+                                   'nikah tazeledi', 'yıldönümü', 'yildonumu'],
+                'message': 'Boşanmış kişi evlilik eylemleri yapamaz'
+            },
+            {
+                'state_keywords': ['öldü', 'oldu', 'vefat etti', 'hayatını kaybetti', 'hayatini kaybetti',
+                                   'aramızdan ayrıldı', 'aramizdan ayrildi'],
+                'action_keywords': ['konuştu', 'konustu', 'yürüdü', 'yurudu', 'koştu', 'kostu',
+                                   'güldü', 'guldu', 'ağladı', 'agladi', 'gülümsedi', 'gulumsedi',
+                                   'çalıştı', 'calisti', 'yazdı', 'yazdi', 'uyandı', 'uyandi'],
+                'message': 'Ölmüş kişi hiçbir eylem yapamaz'
             }
         ]
         
         for pattern in patterns:
-            has_state = any(kw in text_lower for kw in pattern['state_keywords'])
-            has_action = any(kw in text_lower for kw in pattern['action_keywords'])
+            # Check both original and normalized text
+            has_state = any(kw in text_lower or kw in text_normalized for kw in pattern['state_keywords'])
+            has_action = any(kw in text_lower or kw in text_normalized for kw in pattern['action_keywords'])
             
             if has_state and has_action:
                 violations.append({

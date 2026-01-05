@@ -59,7 +59,7 @@ class SemanticCompatibilityChecker:
         self, 
         model_name: str = 'paraphrase-multilingual-MiniLM-L12-v2',
         use_llm_coref: bool = True,
-        llm_provider: str = "gemini"
+        llm_provider: str = "openrouter"
     ):
         """
         Initialize the semantic checker.
@@ -67,7 +67,7 @@ class SemanticCompatibilityChecker:
         Args:
             model_name: Sentence transformer model to use
             use_llm_coref: Whether to use LLM-based coreference resolution
-            llm_provider: LLM provider for coreference ("gemini" or "openai")
+            llm_provider: LLM provider for coreference ("gemini", "openai", or "openrouter")
         """
         self.model = None
         self.model_name = model_name
@@ -486,25 +486,25 @@ class SemanticCompatibilityChecker:
 # Singleton instance
 _checker_instance = None
 
-def get_semantic_checker(use_llm_coref: bool = False) -> SemanticCompatibilityChecker:
+def get_semantic_checker(use_llm_coref: bool = True) -> SemanticCompatibilityChecker:
     """Get or create the semantic checker singleton"""
     global _checker_instance
     if _checker_instance is None:
-        # Default: coreference disabled for stability
-        _checker_instance = SemanticCompatibilityChecker(use_llm_coref=use_llm_coref)
+        # Default: coreference enabled with OpenRouter
+        _checker_instance = SemanticCompatibilityChecker(use_llm_coref=use_llm_coref, llm_provider="openrouter")
     return _checker_instance
 
 
-def check_semantic_compatibility(text: str, use_coref: bool = False) -> List[Dict]:
+def check_semantic_compatibility(text: str, use_coref: bool = True) -> List[Dict]:
     """
     Convenience function to check text for semantic incompatibilities.
     
     Args:
         text: Input text to analyze
-        use_coref: Whether to use LLM coreference (default: False for stability)
+        use_coref: Whether to use LLM coreference (default: True)
         
     Returns:
         List of detected violations
     """
-    checker = get_semantic_checker(use_llm_coref=False)  # Always disabled by default
+    checker = get_semantic_checker(use_llm_coref=True)
     return checker.check_text(text, use_coref=use_coref)

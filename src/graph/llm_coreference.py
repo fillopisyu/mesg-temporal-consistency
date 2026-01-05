@@ -45,17 +45,31 @@ class LLMCoreferenceResolver:
     - Null subject inheritance from previous sentences
     """
     
-    def __init__(self, provider: str = "gemini", model: Optional[str] = None):
+    def __init__(self, provider: str = "openrouter", model: Optional[str] = None):
         """
         Initialize the LLM coreference resolver.
         
         Args:
-            provider: "gemini" or "openai"
-            model: Model name (default: gemini-1.5-flash or gpt-4o-mini)
+            provider: "gemini", "openai", or "openrouter"
+            model: Model name (default varies by provider)
         """
         self.provider = provider
         
-        if provider == "gemini":
+        if provider == "openrouter":
+            if not OPENAI_AVAILABLE:
+                raise ImportError("openai not installed. Run: pip install openai")
+            
+            api_key = os.getenv("OPENROUTER_API_KEY")
+            if not api_key:
+                raise ValueError("OPENROUTER_API_KEY not set in environment")
+            
+            self.client = OpenAI(
+                base_url="https://openrouter.ai/api/v1",
+                api_key=api_key
+            )
+            self.model_name = model or "google/gemini-2.0-flash-001"
+            
+        elif provider == "gemini":
             if not GEMINI_AVAILABLE:
                 raise ImportError("google-generativeai not installed. Run: pip install google-generativeai")
             
@@ -201,7 +215,7 @@ JSON formatında cevap ver (sadece JSON, başka bir şey yazma):
             )
             return response.text
         
-        elif self.provider == "openai":
+        elif self.provider in ("openai", "openrouter"):
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[

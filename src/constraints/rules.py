@@ -154,56 +154,114 @@ class RuleEngine:
     # === KURAL KONTROL FONKSİYONLARI ===
     
     def _check_no_action_after_death(self, graph, context) -> List[Dict]:
-        """Ölü varlık eylem yapamaz"""
+        """No actions after death"""
         violations = []
         
         from ..graph.models import EdgeType
         
         for entity in graph.entities.values():
-            # Entity'nin durumlarını al
-            states = graph.get_entity_state_at(entity.id, context.get('current_time', 0))
+            death_states = []
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.HAS_STATE:
+                    state = graph.states.get(target_id)
+                    if state and 'öl' in state.state_name.lower():
+                        death_states.append(state)
             
-            # Ölü mü?
-            is_dead = any(
-                s.state_name in ['ölü', 'öldü', 'ölmüş']
-                for s in states
-            )
-            
-            if is_dead:
-                # Death timestamp'i bul
-                death_time = min(s.timestamp for s in states if 'öl' in s.state_name)
-                
-                # Ölümden sonra eylem var mı?
-                for event in graph.events.values():
-                    if event.timestamp >= death_time:
-                        # Bu event entity'nin mi?
-                        for source_id, target_id, edge_data in graph.graph.in_edges(event.id, data=True):
-                            edge = edge_data.get('data')
-                            if edge and edge.edge_type == EdgeType.PERFORMS and source_id == entity.id:
-                                violations.append({
-                                    'rule_id': 'no_action_after_death',
-                                    'severity': 'critical',
-                                    'entity': entity.name,
-                                    'event': event.action,
-                                    'death_time': death_time,
-                                    'event_time': event.timestamp,
-                                    'message': f"{entity.name} ölü (t={death_time}) iken {event.action} yapamaz (t={event.timestamp})"
-                                })
+            if death_states:
+                death_time = min(s.timestamp for s in death_states)
+                for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                    edge = edge_data.get('data')
+                    if edge and edge.edge_type == EdgeType.PERFORMS:
+                        event = graph.events.get(target_id)
+                        if event and event.timestamp >= death_time:
+                            violations.append({
+                                'rule_id': 'no_action_after_death',
+                                'severity': 'critical',
+                                'entity': entity.name,
+                                'event': event.action,
+                                'death_time': death_time,
+                                'event_time': event.timestamp,
+                                'message': f"{entity.name} ölü (t={death_time}) iken {event.action} yapamaz (t={event.timestamp})"
+                            })
         
         return violations
     
     def _check_birth_before_action(self, graph, context) -> List[Dict]:
-        """Doğum eyleme öncelikli"""
-        # Şimdilik skip (birth tracking yok)
-        return []
-    
-    def _check_no_simultaneous_locations(self, graph, context) -> List[Dict]:
-        """Aynı anda iki yerde olunamaz"""
+        """Birth must precede actions"""
         violations = []
         
-        # TODO: Location tracking eklenince implement et
+        from ..graph.models import EdgeType
+        
+        birth_states = {'canlı', 'doğdu', 'doğmuş'}
+        birth_actions = {'doğ', 'doğdu', 'doğmak'}
+        
+        for entity in graph.entities.values():
+            birth_time = None
+            
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.HAS_STATE:
+                    state = graph.states.get(target_id)
+                    if state and state.state_name.lower() in birth_states:
+                        birth_time = state.timestamp if birth_time is None else min(birth_time, state.timestamp)
+            
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.PERFORMS:
+                    event = graph.events.get(target_id)
+                    if event and event.action in birth_actions:
+                        birth_time = event.timestamp if birth_time is None else min(birth_time, event.timestamp)
+            
+            if birth_time is None:
+                continue
+            
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.PERFORMS:
+                    event = graph.events.get(target_id)
+                    if event and event.timestamp < birth_time:
+                        violations.append({
+                            'rule_id': 'birth_before_action',
+                            'severity': 'critical',
+                            'entity': entity.name,
+                            'event': event.action,
+                            'birth_time': birth_time,
+                            'event_time': event.timestamp,
+                            'message': f"{entity.name} (t={birth_time}) doğmadan önce {event.action} yapamaz (t={event.timestamp})"
+                        })
+        
         return violations
     
+    def _check_no_simultaneous_locations(self, graph, context) -> List[Dict]:
+        """No simultaneous locations"""
+        violations = []
+        
+        from ..graph.models import EdgeType
+        
+        for entity in graph.entities.values():
+            locations_by_time = {}
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.LOCATED_AT:
+                    location = graph.entities.get(target_id)
+                    if location:
+                        t = edge.timestamp
+                        locations_by_time.setdefault(t, set()).add(location.name)
+            
+            for t, locations in locations_by_time.items():
+                if len(locations) > 1:
+                    violations.append({
+                        'rule_id': 'no_simultaneous_locations',
+                        'severity': 'high',
+                        'entity': entity.name,
+                        'locations': list(locations),
+                        'timestamp': t,
+                        'message': f"{entity.name} aynı anda iki yerde olamaz: {', '.join(locations)}"
+                    })
+        
+        return violations
+
     def _check_no_simultaneous_actions(self, graph, context) -> List[Dict]:
         """Aynı anda iki eylem yapılamaz"""
         violations = []
@@ -292,23 +350,22 @@ class RuleEngine:
                         })
         
         return violations
-    
     def _check_temporal_ordering(self, graph, context) -> List[Dict]:
-        """Zamansal sıralama"""
+        # Temporal ordering
         violations = []
-        
+
         from ..graph.models import EdgeType
-        
-        # PRECEDES edge'lerini kontrol et
+
+        # PRECEDES edges
         for source_id, target_id, edge_data in graph.graph.edges(data=True):
             edge = edge_data.get('data')
-            
+
             if edge and edge.edge_type == EdgeType.PRECEDES:
                 source_event = graph.events.get(source_id)
                 target_event = graph.events.get(target_id)
-                
+
                 if source_event and target_event:
-                    # Kaynak olayın zamanı hedef olaydan sonra olamaz
+                    # Source cannot be after target
                     if source_event.timestamp > target_event.timestamp:
                         violations.append({
                             'rule_id': 'temporal_ordering',
@@ -317,44 +374,80 @@ class RuleEngine:
                             'event2': target_event.action,
                             't1': source_event.timestamp,
                             't2': target_event.timestamp,
-                            'message': f"{source_event.action} (t={source_event.timestamp}) {target_event.action} (t={target_event.timestamp}) öncesinde olamaz"
+                            'message': f"{source_event.action} (t={source_event.timestamp}) {target_event.action} (t={target_event.timestamp}) oncecinde olamaz"
                         })
-        
+
         return violations
-    
-    def _check_state_persistence(self, graph, context) -> List[Dict]:
-        """Durum sürekliliği"""
-        # TODO: Durum değişimlerini takip et
-        return []
-    
+
     def _check_causal_consistency(self, graph, context) -> List[Dict]:
-        """Nedensel tutarlılık"""
+        # Cause must precede effect
+        violations = []
+
+        from ..graph.models import EdgeType
+
+        for source_id, target_id, edge_data in graph.graph.edges(data=True):
+            edge = edge_data.get('data')
+            if not edge or edge.edge_type != EdgeType.CAUSES:
+                continue
+
+            event = graph.events.get(source_id)
+            state = graph.states.get(target_id)
+            if not event or not state:
+                continue
+
+            if state.timestamp < event.timestamp:
+                violations.append({
+                    'rule_id': 'causal_consistency',
+                    'severity': 'medium',
+                    'event': event.action,
+                    'state': state.state_name,
+                    'event_time': event.timestamp,
+                    'state_time': state.timestamp,
+                    'message': f"Cause must precede effect: {event.action} (t={event.timestamp}) -> {state.state_name} (t={state.timestamp})"
+                })
+
+        return violations
+
+    def _check_state_persistence(self, graph, context) -> List[Dict]:
+        """State persistence for permanent states"""
         violations = []
         
         from ..graph.models import EdgeType
         
-        # CAUSES edge'lerini kontrol et
-        for source_id, target_id, edge_data in graph.graph.edges(data=True):
-            edge = edge_data.get('data')
+        for entity in graph.entities.values():
+            states = []
+            for _, target_id, edge_data in graph.graph.out_edges(entity.id, data=True):
+                edge = edge_data.get('data')
+                if edge and edge.edge_type == EdgeType.HAS_STATE:
+                    state = graph.states.get(target_id)
+                    if state:
+                        states.append(state)
             
-            if edge and edge.edge_type == EdgeType.CAUSES:
-                source_event = graph.events.get(source_id)
-                target_state = graph.states.get(target_id)
-                
-                if source_event and target_state:
-                    # Sebep sonuçtan önce olmalı
-                    if source_event.timestamp > target_state.timestamp:
+            if not states:
+                continue
+            
+            permanent_states = [s for s in states if s.is_permanent]
+            for perm_state in permanent_states:
+                for state in states:
+                    if state.timestamp > perm_state.timestamp and state.state_name != perm_state.state_name:
                         violations.append({
-                            'rule_id': 'causal_consistency',
+                            'rule_id': 'state_persistence',
                             'severity': 'medium',
-                            'cause': source_event.action,
-                            'effect': target_state.state_name,
-                            't_cause': source_event.timestamp,
-                            't_effect': target_state.timestamp,
-                            'message': f"Sebep ({source_event.action}, t={source_event.timestamp}) sonuçtan ({target_state.state_name}, t={target_state.timestamp}) sonra olamaz"
+                            'entity': entity.name,
+                            'state': perm_state.state_name,
+                            'conflict_state': state.state_name,
+                            'timestamp': state.timestamp,
+                            'message': f"{entity.name} kalıcı '{perm_state.state_name}' durumundan sonra '{state.state_name}' olamaz"
                         })
         
         return violations
+
+
+
+
+
+
+
 
 
 

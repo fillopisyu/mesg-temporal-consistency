@@ -417,11 +417,19 @@ class SemanticStateDetector:
         if self.is_available():
             semantic_result = self._detect_by_semantic(sentence, threshold)
             if semantic_result:
-                results.append(semantic_result)
-                logger.debug(
-                    f"Semantic: {semantic_result.matched_phrase} → "
-                    f"{semantic_result.state_name} (conf={semantic_result.confidence:.2f})"
-                )
+                state_info = self.STATE_DEFINITIONS.get(semantic_result.state_name, {})
+                is_critical = state_info.get('is_critical', False)
+                if is_critical and semantic_result.source == 'semantic_similarity' and semantic_result.confidence < 0.75:
+                    logger.debug(
+                        f"Skip low-confidence critical state: {semantic_result.state_name} "
+                        f"(conf={semantic_result.confidence:.2f})"
+                    )
+                else:
+                    results.append(semantic_result)
+                    logger.debug(
+                        f"Semantic: {semantic_result.matched_phrase} → "
+                        f"{semantic_result.state_name} (conf={semantic_result.confidence:.2f})"
+                    )
         
         # En yüksek confidence'ı seç
         if results:
@@ -831,4 +839,3 @@ def get_unified_state_detector() -> UnifiedStateDetector:
     if _unified_detector is None:
         _unified_detector = UnifiedStateDetector()
     return _unified_detector
-

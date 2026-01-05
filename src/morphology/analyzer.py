@@ -60,7 +60,7 @@ class MorphologyAnalyzer:
             Olası MorphToken listesi (ambiguity için)
         """
         # Cache kontrolü
-        if self.cache:
+        if self.cache is not None:
             cached = self.cache.get(word)
             if cached is not None:
                 logger.debug(f"Cache hit: {word}")
@@ -77,11 +77,18 @@ class MorphologyAnalyzer:
                 logger.debug(f"Zeyrek sonuç döndürmedi: {word}")
         
         # 2. Fallback: Pattern Matching
-        if not results and not self.strict_mode:
-            pattern_result = PatternMatcher.analyze_word(word)
-            if pattern_result:
-                results = [pattern_result]
-                logger.debug(f"Pattern matching başarılı: {word}")
+        if not self.strict_mode:
+            if not results:
+                pattern_result = PatternMatcher.analyze_word(word)
+                if pattern_result:
+                    results = [pattern_result]
+                    logger.debug(f"Pattern matching başarılı: {word}")
+            else:
+                has_verb = any(r.pos == "VERB" for r in results)
+                if not has_verb:
+                    pattern_result = PatternMatcher.analyze_word(word)
+                    if pattern_result:
+                        results.append(pattern_result)
         
         # 3. Hiçbir yöntem çalışmadıysa boş token döndür
         if not results:
@@ -93,8 +100,16 @@ class MorphologyAnalyzer:
                 confidence=0.0
             )]
         
+        # Normalize verb roots
+        for token in results:
+            if token.pos == "VERB":
+                token.root = self._normalize_verb_root(token)
+
+        # Prefer verb analyses when ordering results
+        results.sort(key=lambda t: (t.pos != "VERB", -t.confidence))
+
         # Cache'e kaydet
-        if self.cache:
+        if self.cache is not None:
             self.cache.set(word, results)
         
         return results
@@ -122,8 +137,12 @@ class MorphologyAnalyzer:
             analyses = self.analyze_word(word)
             
             if return_best_only and analyses:
-                # En yüksek confidence'a sahip olanı al
-                best = max(analyses, key=lambda x: x.confidence)
+                # Prefer verb analysis if available
+                verb_analyses = [a for a in analyses if a.pos == "VERB"]
+                if verb_analyses:
+                    best = max(verb_analyses, key=lambda x: x.confidence)
+                else:
+                    best = max(analyses, key=lambda x: x.confidence)
                 all_tokens.append(best)
             else:
                 # Tüm olasılıkları ekle
@@ -196,6 +215,30 @@ class MorphologyAnalyzer:
         # Boş tokenları filtrele
         return [t for t in tokens if t.strip()]
     
+    def _normalize_verb_root(self, token: MorphToken) -> str:
+        # Normalize verb root to a simple stem
+        if not token or token.pos != "VERB":
+            return token.root
+
+        base = token.root or token.word
+        if base.endswith("mak") or base.endswith("mek"):
+            base = base[:-3]
+
+        word = (token.word or "").lower()
+        suffixes = [
+            "d\u0131", "di", "du", "d\u00fc",
+            "t\u0131", "ti", "tu", "t\u00fc",
+            "m\u0131\u015f", "mi\u015f", "mu\u015f", "m\u00fc\u015f",
+            "acak", "ecek",
+            "\u0131yor", "iyor", "uyor", "\u00fcyor", "yor",
+        ]
+        for sfx in suffixes:
+            if word.endswith(sfx) and len(word) > len(sfx) + 1:
+                base = word[:-len(sfx)]
+                break
+
+        return base
+
     def _split_sentences(self, text: str) -> List[str]:
         """
         Metni cümlelere ayır
@@ -213,13 +256,13 @@ class MorphologyAnalyzer:
     
     def get_cache_stats(self) -> Optional[dict]:
         """Cache istatistiklerini al"""
-        if self.cache:
+        if self.cache is not None:
             return self.cache.get_stats()
         return None
     
     def clear_cache(self):
         """Cache'i temizle"""
-        if self.cache:
+        if self.cache is not None:
             self.cache.clear()
             logger.info("Cache temizlendi")
 

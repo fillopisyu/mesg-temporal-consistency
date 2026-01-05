@@ -136,7 +136,7 @@ class EventNode(BaseNode):
 
 @dataclass
 class StateNode(BaseNode):
-    """Durum node'u (yorgun, mutlu, ölü, vb.)"""
+    """Durum node'u (yorgun, mutlu, ölü, vb.) - FACTTRACK benzeri validity intervals"""
     
     node_type: NodeType = field(default=NodeType.STATE, init=False)
     state_name: str = ""           # Durum adı
@@ -147,9 +147,95 @@ class StateNode(BaseNode):
     is_permanent: bool = False     # Kalıcı mı? (ölü = kalıcı)
     intensity: Optional[float] = None  # Yoğunluk (çok yorgun = 0.9)
     
+    # YENİ: Tipik süre (saat cinsinden) - Belge Bölüm 4.2
+    typical_duration: Optional[float] = None
+    
+    # YENİ: Durum süreleri kataloğu (saat)
+    STATE_DURATIONS = {
+        # === FİZİKSEL DURUMLAR ===
+        'yorgun': 2.0,          # 2 saat dinlenmeli
+        'dinlenmiş': 12.0,      # 12 saat zinde kalır
+        'bitkin': 4.0,           # 4 saat çok yorgun
+        'zinde': 12.0,           # 12 saat enerji dolu
+        'terli': 1.0,            # 1 saat ter kurur
+        'nefes_nefese': 0.5,     # 30 dakika nefes düzelir
+        
+        # === BESLENME ===
+        'aç': 4.0,              # 4 saat açlık hisseder
+        'tok': 3.0,              # 3 saat tok kalır
+        'doygun': 4.0,           # 4 saat doygunluk
+        'susuz': 2.0,            # 2 saat susuzluk
+        'susuz_değil': 3.0,     # 3 saat susuz kalmaz
+        
+        # === UYKU ===
+        'uykulu': 1.0,           # 1 saat sonra uyumalı
+        'uykuda': 8.0,           # 8 saat uyur
+        'uyanık': 16.0,          # 16 saat uyanık kalabilir
+        
+        # === SAĞLIK (KRİTİK) ===
+        'ölü': float('inf'),    # Kalıcı
+        'baygın': 0.5,           # 30 dakika
+        'hasta': 72.0,          # 3 gün
+        'yaralı': 168.0,         # 1 hafta (7 gün)
+        'sağlıklı': float('inf'),  # Kalıcı (hastalık olmadıkça)
+        'iyileşmiş': float('inf'),
+        
+        # === DUYGUSAL (KISA ÖMÜRLÜ) ===
+        'mutlu': 6.0,            # 6 saat mutluluk
+        'üzgün': 4.0,            # 4 saat üzgünlük
+        'kızgın': 2.0,           # 2 saat öfke
+        'korkmuş': 1.0,          # 1 saat korku
+        'gururlu': 12.0,         # 12 saat gurur
+        'hayal_kırıklığı': 8.0,  # 8 saat hayal kırıklığı
+        'memnun': 6.0,           # 6 saat memnuniyet
+        
+        # === YAŞAM DÖNGÜSÜ (KALİCI) ===
+        'canlı': float('inf'),
+        'bebek': 1.0 * 365 * 24,   # ~1 yıl
+        'yaşlı': float('inf'),
+        'genç': 10.0 * 365 * 24,  # ~10 yıl
+    }
+    
     def __post_init__(self):
         if not self.label:
             self.label = self.state_name
+        
+        # YENİ: Tipik süreyi otomatik ata
+        if self.typical_duration is None:
+            self.typical_duration = self.STATE_DURATIONS.get(self.state_name)
+        
+        # Kalıcı durumları işaretle
+        if self.typical_duration == float('inf'):
+            self.is_permanent = True
+    
+    def is_valid_at(self, timestamp: float) -> bool:
+        """Bu zamanda durum hala geçerli mi? (Belge Bölüm 4.2)"""
+        if self.is_permanent:
+            return timestamp >= self.validity.start
+        
+        return self.validity.contains(timestamp)
+    
+    def expires_at(self) -> Optional[float]:
+        """Durum ne zaman sona erer? (gün cinsinden)"""
+        if self.is_permanent:
+            return None
+        
+        if self.validity.end:
+            return self.validity.end
+        
+        if self.typical_duration:
+            # Saatten güne çevir
+            return self.validity.start + (self.typical_duration / 24.0)
+        
+        return None
+    
+    def update_validity_end(self):
+        """Geçerlilik bitiş zamanını tipik süreye göre güncelle"""
+        expire_time = self.expires_at()
+        if expire_time is not None:
+            self.validity.end = expire_time
+            if self.timestamp > expire_time:
+                self.validity.is_active = False
     
     def is_active_at(self, timestamp: float) -> bool:
         """Verilen zamanda aktif mi?"""
@@ -202,6 +288,13 @@ class Edge:
 
 # Type aliases
 Node = EntityNode | EventNode | StateNode
+
+
+
+
+
+
+
 
 
 

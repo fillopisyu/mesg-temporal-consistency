@@ -2,10 +2,12 @@
 
 import networkx as nx
 from typing import List, Optional, Dict, Set, Tuple
+import re
 from loguru import logger
 
 from ..morphology import MorphologyAnalyzer
 from ..morphology.contextual_mapper import ContextualTemporalMapper
+from ..morphology.ml_temporal_extractor import get_hybrid_extractor
 from .models import (
     EntityNode, EventNode, StateNode,
     Edge, EdgeType, EntityType, TimeInterval, Node
@@ -207,6 +209,7 @@ class GraphBuilder:
         """
         self.morphology = MorphologyAnalyzer()
         self.temporal_mapper = ContextualTemporalMapper()
+        self.temporal_extractor = get_hybrid_extractor()
         self.relation_extractor = RelationExtractor()
         self.state_detector = get_hybrid_state_detector()  # ML + Pattern hybrid
         
@@ -263,6 +266,15 @@ class GraphBuilder:
         # Coreference resolver'ı sıfırla (yeni metin için)
         if hasattr(self.coreference_resolver, 'reset'):
             self.coreference_resolver.reset()
+        
+        # PRO-DROP: Stanza geçmişini sıfırla (Belge Bölüm 5.3)
+        if self.use_stanza:
+            try:
+                from .stanza_parser import reset_stanza_history
+                reset_stanza_history()
+                logger.debug("🔄 Stanza PRO-DROP geçmişi sıfırlandı")
+            except Exception as e:
+                logger.debug(f"Stanza reset hatası: {e}")
         
         # Morfolojik analiz
         sentence_analyses = self.morphology.analyze_text(text)
@@ -333,42 +345,61 @@ class GraphBuilder:
                 except Exception as e:
                     logger.debug(f"Stanza hatası: {e}")
             
-            # Hala bulunamadıysa → son bilinen entity veya fiil şahısından çıkar
+            # If still unresolved, use rule-based subject
+            if not resolved_subject:
+                subject, stype = self.subject_extractor.extract_subject(sentence, analysis.main_verb)
+                if subject:
+                    resolved_subject = subject
+                    coref_confidence = 0.60
+                    logger.debug(f"INFO rule-based subject: {resolved_subject} ({stype})")
+            
+            # Final fallback: last entity or person suffix
             if not resolved_subject:
                 if last_known_entity:
                     resolved_subject = last_known_entity
                     coref_confidence = 0.70
-                    logger.debug(f"⚠️ Fallback (son entity): {resolved_subject}")
+                    logger.debug(f"WARN fallback (son entity): {resolved_subject}")
                 elif verb_person:
-                    # Şahıs ekinden çıkar
-                    person_map = {'1sg': 'Ben', '2sg': 'Sen', '3sg': 'O', 
+                    # Infer from person suffix
+                    person_map = {'1sg': 'Ben', '2sg': 'Sen', '3sg': 'O',
                                   '1pl': 'Biz', '2pl': 'Siz', '3pl': 'Onlar'}
                     resolved_subject = person_map.get(verb_person, 'O')
                     coref_confidence = 0.50
-                    logger.debug(f"⚠️ Fallback (şahıs eki): {resolved_subject}")
-            
-            # Cümleyi işle
+                    logger.debug(f"WARN fallback (person suffix): {resolved_subject}")
+            # Process sentence
             sentence_graph = self._process_sentence(
                 analysis, 
                 graph,
                 resolved_subject=resolved_subject
             )
             
-            # Ardışık olayları PRECEDES ile bağla
-            if previous_event and sentence_graph.get('event'):
+            # Link sequential events with PRECEDES
+            events_in_sentence = sentence_graph.get('events', [])
+            if previous_event and events_in_sentence:
                 edge = Edge(
                     source_id=previous_event,
-                    target_id=sentence_graph['event'],
+                    target_id=events_in_sentence[0],
                     edge_type=EdgeType.PRECEDES,
                     timestamp=sentence_graph.get('timestamp', 0),
                     temporal_relation='after'
                 )
                 graph.add_edge(edge)
             
-            if sentence_graph.get('event'):
-                previous_event = sentence_graph['event']
-                
-            # Son entity'yi güncelle
+            # Order events within sentence
+            if len(events_in_sentence) > 1:
+                for first, second in zip(events_in_sentence, events_in_sentence[1:]):
+                    edge = Edge(
+                        source_id=first,
+                        target_id=second,
+                        edge_type=EdgeType.PRECEDES,
+                        timestamp=sentence_graph.get('timestamp', 0),
+                        temporal_relation='after'
+                    )
+                    graph.add_edge(edge)
+            
+            if events_in_sentence:
+                previous_event = events_in_sentence[-1]
+            # Update last entity
             if sentence_graph.get('entity'):
                 entity_obj = graph.entities.get(sentence_graph['entity'])
                 if entity_obj and entity_obj.name not in ['O', 'Ben', 'Sen', 'Biz', 'Siz', 'Onlar']:
@@ -381,27 +412,187 @@ class GraphBuilder:
         self,
         analysis: 'SentenceAnalysis',
         graph: MESGraph,
-        resolved_subject: Optional[str] = None  # Coreference'tan gelen çözümlenmiş özne
+        resolved_subject: Optional[str] = None  # Coreference-resolved subject (if any)
     ) -> Dict:
         """
-        Tek cümleyi işle
+        Process a single sentence.
         
         Args:
             analysis: Morfolojik analiz sonucu
             graph: MESGraph instance
-            resolved_subject: Coreference resolution'dan gelen özne (varsa)
+            resolved_subject: Coreference resolution subject (if any)
         
         Returns:
-            {'entity': entity_id, 'event': event_id, 'state': state_id, 'timestamp': float}
+            {'entity': entity_id, 'events': [event_id, ...], 'states': [state_id, ...], 'timestamp': float}
         """
         result = {}
         sentence = analysis.raw_text
         
-        # Fiilleri al
-        verbs = analysis.get_verbs()
+        # Collect verbs in sentence order
+        verbs = [t for t in analysis.tokens if t.is_verb()]
         if not verbs:
-            logger.debug(f"Fiil bulunamadı: {sentence}")
+            logger.debug(f"Fiil bulunamadi: {sentence}")
             return result
+        
+        # Determine subject: use resolved_subject only
+        if resolved_subject:
+            subject_name = resolved_subject
+            subject_type = 'resolved'
+            confidence = 0.85
+            logger.debug(f"Resolved subject: {subject_name}")
+        else:
+            # Fallback: subject unresolved - use "O"
+            subject_name = 'O'
+            subject_type = 'unknown'
+            confidence = 0.30
+            logger.debug("WARN subject unresolved, fallback='O'")
+        
+        # Entity node (?zne)
+        entity = graph.get_or_create_entity(
+            name=subject_name,
+            entity_type=EntityType.PERSON if subject_type == 'explicit' else EntityType.UNKNOWN
+        )
+        result['entity'] = entity.id
+        
+        # Konum tespiti
+        locations = self._extract_locations(sentence)
+        location_timestamp = None
+        
+        result['events'] = []
+        result['states'] = []
+        result['timestamps'] = []
+        result['timestamp'] = None
+        
+        for verb in verbs:
+            # Adjust contextual temporal value
+            adjusted_temporal, time_expr = self.temporal_extractor.adjust_temporal_value(
+                verb.temporal_value or 0,
+                sentence
+            )
+            
+            discrete_temporal = self.temporal_mapper.get_discrete_value(adjusted_temporal)
+            result['timestamps'].append(discrete_temporal)
+            if result['timestamp'] is None:
+                result['timestamp'] = discrete_temporal
+            
+            if locations and location_timestamp is None:
+                location_timestamp = discrete_temporal
+            
+            time_expr_text = self._get_time_expr_text(time_expr)
+            
+            # Durum kontrol? (Hybrid: ML + Pattern)
+            state_info = self.state_detector.detect(
+                sentence=sentence,
+                action_verb=verb.root
+            )
+            
+            state_id = None
+            if state_info:
+                # State node olu?tur
+                state = StateNode(
+                    state_name=state_info['state_name'],
+                    timestamp=discrete_temporal,
+                    validity=TimeInterval(
+                        start=discrete_temporal,
+                        end=None,  # Hen?z bilinmiyor
+                        is_active=True
+                    ),
+                    is_critical=state_info.get('is_critical', False),
+                    is_permanent=state_info.get('is_permanent', False),
+                    properties={'verb': state_info.get('verb')}
+                )
+                state_id = graph.add_state(state)
+                result['states'].append(state_id)
+                
+                # Entity ? State edge
+                edge = Edge(
+                    source_id=entity.id,
+                    target_id=state_id,
+                    edge_type=EdgeType.HAS_STATE,
+                    timestamp=discrete_temporal
+                )
+                graph.add_edge(edge)
+            
+            # Event node olu?tur
+            event = EventNode(
+                action=verb.root,
+                verb=verb.word,
+                timestamp=discrete_temporal,
+                duration=verb.duration,
+                completed=verb.is_completed(),
+                tense=verb.tense.value,
+                aspect=verb.aspect.value,
+                polarity=verb.polarity.value,
+                properties={
+                    'sentence': sentence,
+                    'time_expression': time_expr_text
+                }
+            )
+            event_id = graph.add_event(event)
+            result['events'].append(event_id)
+            
+            # Entity -> Event edge (PERFORMS)
+            edge = Edge(
+                source_id=entity.id,
+                target_id=event_id,
+                edge_type=EdgeType.PERFORMS,
+                timestamp=discrete_temporal
+            )
+            graph.add_edge(edge)
+            
+            # Event -> State edge (CAUSES) if state exists
+            if state_id:
+                edge = Edge(
+                    source_id=event_id,
+                    target_id=state_id,
+                    edge_type=EdgeType.CAUSES,
+                    timestamp=discrete_temporal
+                )
+                graph.add_edge(edge)
+        
+        if locations and location_timestamp is not None:
+            for location in locations:
+                location_entity = graph.get_or_create_entity(
+                    name=location,
+                    entity_type=EntityType.LOCATION
+                )
+                edge = Edge(
+                    source_id=entity.id,
+                    target_id=location_entity.id,
+                    edge_type=EdgeType.LOCATED_AT,
+                    timestamp=location_timestamp
+                )
+                graph.add_edge(edge)
+        
+        logger.debug(f"Sentence processed: {sentence[:50]}... -> {result}")
+        return result
+
+    def _get_time_expr_text(self, time_expr) -> Optional[str]:
+        """Temporal ifade metnini normalize et"""
+        if not time_expr:
+            return None
+        if isinstance(time_expr, dict):
+            return time_expr.get('text')
+        return getattr(time_expr, 'text', None)
+
+    def _extract_locations(self, sentence: str) -> List[str]:
+        """Basit konum tespiti (-da/-de/-ta/-te ekleri)"""
+        locations = set()
+        
+        proper_pattern = re.compile(
+            r"\b([A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][\w\u00c7\u011e\u0130\u00d6\u015e\u00dc\u00e7\u011f\u0131\u00f6\u015f\u00fc]+)'?(?:d[ae]|t[ae])\b"
+        )
+        common_pattern = re.compile(
+            r"\b([a-z\u00e7\u011f\u0131\u00f6\u015f\u00fc]+)(?:d[ae]|t[ae])\b"
+        )
+        
+        for match in proper_pattern.findall(sentence):
+            locations.add(match)
+        
+        for match in common_pattern.findall(sentence):
+            locations.add(match)
+        
+        return list(locations)
         
         # Ana fiil (genelde son fiil)
         main_verb = verbs[-1]
@@ -504,6 +695,5 @@ class GraphBuilder:
             )
             graph.add_edge(edge)
         
-        logger.debug(f"Cümle işlendi: {sentence[:50]}... → {result}")
+        logger.debug(f"Sentence processed: {sentence[:50]}... -> {result}")
         return result
-

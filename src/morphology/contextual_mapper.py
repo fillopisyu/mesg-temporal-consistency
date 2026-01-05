@@ -49,19 +49,23 @@ class ContextualTemporalMapper:
         
         # === GÖRECELİ ZAMANLAR (SAYI + BİRİM) ===
         
-        # Geçmiş
+        # Geçmiş (GÜNÜLEŞTİRİLDİ - Belge Bölüm 7.1)
         (r'(\d+)\s*yıl\s+önce', 'relative', lambda m: -int(m.group(1)) * 365),
         (r'(\d+)\s*ay\s+önce', 'relative', lambda m: -int(m.group(1)) * 30),
         (r'(\d+)\s*hafta\s+önce', 'relative', lambda m: -int(m.group(1)) * 7),
         (r'(\d+)\s*gün\s+önce', 'relative', lambda m: -int(m.group(1))),
         (r'(\d+)\s*saat\s+önce', 'relative', lambda m: -int(m.group(1)) / 24),
+        (r'(\d+)\s*dakika\s+önce', 'relative', lambda m: -int(m.group(1)) / 1440),  # YENİ
+        (r'(\d+)\s*saniye\s+önce', 'relative', lambda m: -int(m.group(1)) / 86400),  # YENİ
         
-        # Gelecek
+        # Gelecek (GÜNÜLEŞTİRİLDİ)
         (r'(\d+)\s*yıl\s+sonra', 'relative', lambda m: int(m.group(1)) * 365),
         (r'(\d+)\s*ay\s+sonra', 'relative', lambda m: int(m.group(1)) * 30),
         (r'(\d+)\s*hafta\s+sonra', 'relative', lambda m: int(m.group(1)) * 7),
         (r'(\d+)\s*gün\s+sonra', 'relative', lambda m: int(m.group(1))),
         (r'(\d+)\s*saat\s+sonra', 'relative', lambda m: int(m.group(1)) / 24),
+        (r'(\d+)\s*dakika\s+sonra', 'relative', lambda m: int(m.group(1)) / 1440),  # YENİ
+        (r'(\d+)\s*saniye\s+sonra', 'relative', lambda m: int(m.group(1)) / 86400),  # YENİ
         
         # === YAKIN ZAMANLAR ===
         
@@ -94,16 +98,23 @@ class ContextualTemporalMapper:
         (r'\bilerde\b', 'fuzzy', 90),  # ~3 ay
         
         # === ZAMAN DİLİMLERİ ===
-        (r'\bsabah(leyin)?\b', 'time_of_day', 0),  # Aynı gün
-        (r'\böğle(yi)?\b', 'time_of_day', 0),
-        (r'\bakşam(üstü)?\b', 'time_of_day', 0),
-        (r'\bgece(leyin)?\b', 'time_of_day', 0),
+        (r'\bsabah(leyin)?\b', 'time_of_day', -0.2),  # Same day ordering
+        (r'\böğle(yi)?\b', 'time_of_day', 0.0),
+        (r'\böğlen\b', 'time_of_day', 0.0),
+        (r'\bakşam(üstü)?\b', 'time_of_day', 0.2),
+        (r'\bgece(leyin)?\b', 'time_of_day', 0.4),
         
         # === UZUN DÖNEMLER ===
         (r'\bçocukken\b', 'fuzzy', -7300),  # ~20 yıl
         (r'\bgençken\b', 'fuzzy', -3650),  # ~10 yıl
         (r'\büni(versite)?\s*zamanı\b', 'fuzzy', -2555),  # ~7 yıl
         (r'\bokul\s+zamanı\b', 'fuzzy', -5475),  # ~15 yıl
+        (r'\bçok\s+eskiden\b', 'fuzzy', -3650),  # ~10 yıl  YENİ
+        (r'\byıllar\s+önce\b', 'fuzzy', -1825),  # ~5 yıl  YENİ
+        (r'\bazıcık\s+önce\b', 'fuzzy', -0.02),  # ~30 dakika  YENİ
+        (r'\bdemin\b', 'fuzzy', -0.01),  # ~15 dakika  YENİ
+        (r'\bbirazdan\b', 'fuzzy', 0.02),  # ~30 dakika sonra  YENİ
+        (r'\bhemen\s+şimdi\b', 'relative', 0),  # şimdi  YENİ
     ]
     
     def __init__(self):
@@ -275,6 +286,13 @@ def extract_time_expressions(sentence: str) -> List[TimeExpression]:
 def adjust_temporal_value(base_value: float, sentence: str) -> Tuple[float, Optional[TimeExpression]]:
     """Convenience function"""
     return contextual_mapper.adjust_temporal_value(base_value, sentence)
+
+
+
+
+
+
+
 
 
 

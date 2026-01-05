@@ -60,6 +60,12 @@ class CoreferenceResolver:
     """
     
     # Türkçe zamirler
+    # Common nouns to avoid as explicit subjects
+    COMMON_NOUNS = {
+        'ders', 'televizyon', 'sabah', 'oglen', 'ogle', 'aksam',
+        'yemek', 'park', 'okul', 'ev', 'is', 'isş', 'oda'
+    }
+
     PRONOUNS = {
         'o': '3sg',           # 3. tekil şahıs
         'bu': '3sg',          # Yakın gösteren
@@ -81,7 +87,7 @@ class CoreferenceResolver:
         ('dı', 'di', 'du', 'dü'): '3sg',
         ('dık', 'dik', 'duk', 'dük'): '1pl',
         ('dınız', 'diniz', 'dunuz', 'dünüz'): '2pl',
-        ('dılar', 'diler', 'dular', 'düler'): '3pl',
+        ('dılar', 'diler', 'dular', 'düler', 'tılar', 'tiler', 'tular', 'tüler'): '3pl',
         
         # -mış eki
         ('mışım', 'mişim', 'muşum', 'müşüm'): '1sg',
@@ -305,22 +311,28 @@ class CoreferenceResolver:
         return -1
     
     def _is_proper_noun(self, word: str) -> bool:
-        """İsim özel mi?"""
+        # Proper noun heuristic
         if not word or len(word) < 2:
             return False
-        
-        # Türkçe büyük harfler
-        turkish_upper = 'ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ'
-        
-        # İlk harf büyük ve sadece kelime değilse
+
+        lower = word.lower()
+        if lower in self.COMMON_NOUNS:
+            return False
+
+        # Filter verb-like or inflected forms
+        if re.search(r'(d\u0131|di|du|d\u00fc|t\u0131|ti|tu|t\u00fc|m\u0131\u015f|mi\u015f|mu\u015f|m\u00fc\u015f|yor|\u0131yor|iyor|uyor|\u00fcyor|acak|ecek|lar|ler)$', lower):
+            return False
+
+        # Turkish uppercase letters
+        turkish_upper = 'ABCÇĞHIİJKLMNOÖPRSŞTUÜVYZ'
+
         if word[0] in turkish_upper:
-            # Yaygın fiil/sıfat başlangıçlarını filtrele
             common_starters = ['Ve', 'Ama', 'Fakat', 'Sonra', 'Çünkü', 'Bu', 'Şu', 'O']
             if word not in common_starters:
                 return True
-        
+
         return False
-    
+
     def _find_verb(self, sentence: str) -> Optional[str]:
         """Cümledeki ana fiili bul"""
         words = sentence.split()
@@ -343,6 +355,7 @@ class CoreferenceResolver:
             r'(yor|iyor|ıyor|uyor|üyor)$',          # Şimdiki zaman
             r'(ecek|acak|eceğ|acağ)$',              # Gelecek zaman
             r'(r|ar|er|ır|ir|ur|ür)$',              # Geniş zaman
+            r'(t\u0131lar|tiler|tular|t\u00fcler|d\u0131lar|diler|dular|d\u00fcler)$',  # Geçmiş 3pl
             r'(mak|mek)$',                           # Mastar
         ]
         
@@ -436,5 +449,12 @@ if __name__ == "__main__":
             print(f"  Cümle {r.sentence_idx}: '{r.original_text}' → '{r.resolved_name}' ({r.resolution_type}, conf={r.confidence:.2f})")
         
         print(f"\nÖzne zinciri: {resolver.get_entity_chain()}")
+
+
+
+
+
+
+
 
 

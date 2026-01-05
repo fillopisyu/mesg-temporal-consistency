@@ -44,6 +44,7 @@ class StanzaSubjectExtractor:
     - nsubj (nominal subject) ile doğru özne tespiti
     - Zarf (ADV) - Özne (NOUN/PROPN) ayrımı
     - Nesne (obj) tespiti
+    - PRO-DROP: Cümleler arası zımni özne çözümleme (Belge Bölüm 5.3)
     """
     
     # Temporal expression'lar (özne olamaz!)
@@ -61,6 +62,10 @@ class StanzaSubjectExtractor:
         self._nlp = None
         self._is_available = None
         self.download_if_missing = download_if_missing
+        
+        # PRO-DROP: Cümleler arası özne takibi (Akademik Belge Bölüm 5.3)
+        self.last_explicit_subject = None  # Son açık özne
+        self.sentence_history: List[str] = []  # Cümle geçmişi (debug için)
         
     def _load_model(self):
         """Lazy model loading"""
@@ -185,40 +190,72 @@ class StanzaSubjectExtractor:
     def extract_subject(
         self, 
         sentence: str,
-        verb_info: Optional[Dict] = None
+        verb_info: Optional[Dict] = None,
+        update_history: bool = True
     ) -> Tuple[List[str], str, float]:
         """
-        Özne çıkar (dependency parsing ile)
+        Özne çıkar (dependency parsing + PRO-DROP ile)
+        
+        PRO-DROP (Belge Bölüm 5.3):
+        Türkçe "pro-drop language" - özne sık sık gizli olur
+        Örnek: "Ali eve geldi. Uyudu." → İkinci cümledeki özne "Ali"
         
         Args:
             sentence: Cümle
             verb_info: Zemberek fiil bilgisi (opsiyonel)
+            update_history: Geçmişi güncelle (varsayılan: True)
             
         Returns:
             (subject_list, subject_type, confidence)
         """
         parsed = self.parse_sentence(sentence)
         
-        # 0. NER entities var mı? (EN GÜÇLÜ)
+        # Geçmişe ekle
+        if update_history:
+            self.sentence_history.append(sentence)
+        
+        # 0. NER entities var mı? (EN GÜÇLÜ - AÇIK ÖZNE)
         if parsed.ner_entities:
             # Sadece PERSON entity'leri al
             person_entities = [text for text, etype in parsed.ner_entities if etype == 'PERSON']
             if person_entities:
+                # Açık özne bulundu - geçmişi güncelle
+                if update_history:
+                    self.last_explicit_subject = person_entities[0]
+                    logger.debug(f"🔵 Açık özne güncellendi: {self.last_explicit_subject}")
                 return person_entities, 'ner_person', 0.98
         
-        # 1. nsubj var mı?
+        # 1. nsubj var mı? (AÇIK ÖZNE)
         if parsed.subjects:
             subjects = [s.text for s in parsed.subjects]
             
             # PROPN (özel isim) daha güvenilir
             propn_subjects = [s.text for s in parsed.subjects if s.upos == 'PROPN']
             if propn_subjects:
+                # Açık özne bulundu - geçmişi güncelle
+                if update_history:
+                    self.last_explicit_subject = propn_subjects[0]
+                    logger.debug(f"🔵 Açık özne güncellendi: {self.last_explicit_subject}")
                 return propn_subjects, 'nsubj_propn', 0.95
+            
+            # Generic noun subjects (daha az güvenilir)
+            if update_history and subjects[0] not in self.TEMPORAL_WORDS:
+                self.last_explicit_subject = subjects[0]
+                logger.debug(f"🔵 Açık özne güncellendi: {self.last_explicit_subject}")
             
             return subjects, 'nsubj', 0.90
         
-        # 2. Özne yok - gizli özne (null subject)
-        # Zemberek'ten şahıs eki bilgisi kullan
+        # 2. Özne yok - PRO-DROP çözümle (Belge Bölüm 5.3)
+        logger.debug(f"⚠️ Açık özne yok: '{sentence[:40]}...'")
+        
+        # 2a. Son bilinen açık özne var mı?
+        if self.last_explicit_subject:
+            logger.debug(
+                f"✅ PRO-DROP: Son özne kullanılıyor → {self.last_explicit_subject}"
+            )
+            return [self.last_explicit_subject], 'pro_drop', 0.85
+        
+        # 2b. Fiil şahıs ekinden çıkar (Zemberek)
         if verb_info and 'person' in verb_info:
             person = verb_info['person']
             person_map = {
@@ -226,12 +263,11 @@ class StanzaSubjectExtractor:
                 '1pl': 'Biz', '2pl': 'Siz', '3pl': 'Onlar'
             }
             if person in person_map:
+                logger.debug(f"✅ NULL-SUBJECT: Fiil eki → {person_map[person]}")
                 return [person_map[person]], 'null_subject', 0.75
         
-        # 3. Fallback olmayacak - NER bulamazsa entity yok demektir
-        logger.debug(f"NER entity bulunamadı: {sentence}")
-        
-        # 4. Bulunamadı
+        # 3. Bulunamadı
+        logger.debug("❌ Özne çözümlenemedi")
         return [], 'unknown', 0.0
     
     def get_grammatical_relations(self, sentence: str) -> Dict:
@@ -276,6 +312,15 @@ def get_stanza_extractor() -> StanzaSubjectExtractor:
     if _stanza_extractor is None:
         _stanza_extractor = StanzaSubjectExtractor()
     return _stanza_extractor
+
+
+def reset_stanza_history():
+    """PRO-DROP geçmişini sıfırla (yeni metin için)"""
+    global _stanza_extractor
+    if _stanza_extractor:
+        _stanza_extractor.last_explicit_subject = None
+        _stanza_extractor.sentence_history = []
+        logger.debug("🔄 Stanza geçmişi sıfırlandı")
 
 
 # Convenience function

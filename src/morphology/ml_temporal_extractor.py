@@ -3,6 +3,7 @@
 from typing import List, Dict, Optional, Tuple
 from loguru import logger
 import re
+import os
 
 try:
     from transformers import pipeline, AutoTokenizer, AutoModelForTokenClassification
@@ -12,6 +13,12 @@ except ImportError:
     TRANSFORMERS_AVAILABLE = False
     logger.warning("transformers kütüphanesi bulunamadı. pip install transformers torch")
 
+try:
+    from huggingface_hub import InferenceClient
+    HF_INFERENCE_AVAILABLE = True
+except ImportError:
+    HF_INFERENCE_AVAILABLE = False
+
 
 class BERTTemporalExtractor:
     """
@@ -20,39 +27,76 @@ class BERTTemporalExtractor:
     Fallback: Regex pattern matching (contextual_mapper.py)
     """
     
-    def __init__(self, model_name: str = "dbmdz/bert-base-turkish-ner-cased"):
+    def __init__(
+        self, 
+        model_name: str = "akdeniz27/bert-base-turkish-cased-ner",
+        use_inference_api: bool = False
+    ):
         """
         Args:
             model_name: HuggingFace model adı
-                - dbmdz/bert-base-turkish-ner-cased (önerilir)
-                - savasy/bert-base-turkish-ner-cased (alternatif)
+                - akdeniz27/bert-base-turkish-cased-ner (önerilir, en güncel)
+                - savasy/bert-turkish-ner (alternatif)
+                - None: BERT kullanma, sadece regex
+            use_inference_api: HuggingFace Inference API kullan (HF_TOKEN gerekli)
         """
         self.model_name = model_name
         self.ner_pipeline = None
+        self.inference_client = None
+        self.use_inference_api = use_inference_api
         self.available = False
         
-        if TRANSFORMERS_AVAILABLE:
-            try:
-                self._load_model()
-                self.available = True
-            except Exception as e:
-                logger.error(f"BERT model yüklenemedi: {e}")
+        # BERT'i devre dışı bırak (regex yeterli + hız avantajı)
+        # Aktifleştirmek için: use_bert=True parametresi ekle
+        use_bert = os.environ.get("USE_BERT_NER", "false").lower() == "true"
+        
+        if use_bert:
+            if use_inference_api and HF_INFERENCE_AVAILABLE:
+                # Inference API kullan (yerel model indirme gerektirmez)
+                try:
+                    self._load_inference_api()
+                    self.available = True
+                    logger.info(f"BERT-NER Inference API yüklendi: {model_name}")
+                except Exception as e:
+                    logger.warning(f"Inference API yüklenemedi: {e}. Regex fallback.")
+            elif TRANSFORMERS_AVAILABLE and model_name:
+                # Yerel model kullan
+                try:
+                    self._load_model()
+                    self.available = True
+                    logger.info(f"BERT-NER modeli yüklendi: {model_name}")
+                except Exception as e:
+                    logger.debug(f"BERT model yüklenemedi (regex fallback): {e}")
+            else:
+                logger.debug("BERT-NER devre dışı, regex kullanılacak")
         else:
-            logger.warning("BERT-NER kullanılamıyor. Fallback regex kullanılacak.")
+            logger.debug("BERT-NER devre dışı (regex mode), aktifleştirmek için: USE_BERT_NER=true")
     
     def _load_model(self):
-        """BERT-NER modelini yükle"""
+        """BERT-NER modelini yükle (yerel)"""
         logger.info(f"BERT-NER modeli yükleniyor: {self.model_name}")
         
         # NER pipeline
         self.ner_pipeline = pipeline(
-            "ner",
+            "token-classification",
             model=self.model_name,
             aggregation_strategy="simple",  # Entity'leri birleştir
             device=0 if torch.cuda.is_available() else -1  # GPU varsa kullan
         )
         
         logger.info("BERT-NER modeli yüklendi")
+    
+    def _load_inference_api(self):
+        """HuggingFace Inference API'yi yükle"""
+        hf_token = os.environ.get("HF_TOKEN")
+        if not hf_token:
+            raise ValueError("HF_TOKEN environment variable gerekli")
+        
+        self.inference_client = InferenceClient(
+            provider="hf-inference",
+            api_key=hf_token
+        )
+        logger.info("HuggingFace Inference API hazır")
     
     def is_available(self) -> bool:
         """Model kullanılabilir mi?"""
@@ -81,8 +125,16 @@ class BERTTemporalExtractor:
             return []
         
         try:
-            # BERT-NER çalıştır
-            entities = self.ner_pipeline(text)
+            # Inference API kullanıyorsak
+            if self.inference_client:
+                result = self.inference_client.token_classification(
+                    text,
+                    model=self.model_name
+                )
+                entities = result
+            else:
+                # Yerel BERT-NER çalıştır
+                entities = self.ner_pipeline(text)
             
             # Sadece zaman/tarih entity'leri
             temporal_entities = []
@@ -93,7 +145,7 @@ class BERTTemporalExtractor:
                 # TIME, DATE, DURATION gibi temporal entity'ler
                 if any(keyword in entity_group for keyword in ['TIME', 'DATE', 'TEMPORAL', 'DURATION']):
                     temporal_entities.append({
-                        'text': entity['word'],
+                        'text': entity.get('word', entity.get('entity', '')),
                         'entity_type': entity_group,
                         'score': entity['score'],
                         'start': entity['start'],
@@ -300,6 +352,13 @@ def get_hybrid_extractor() -> HybridTemporalExtractor:
     if _hybrid_extractor is None:
         _hybrid_extractor = HybridTemporalExtractor()
     return _hybrid_extractor
+
+
+
+
+
+
+
 
 
 

@@ -279,6 +279,48 @@ VIOLATION_TEST_CASES = [
     ),
 ]
 
+# Story Temporal Consistency Test Cases
+STORY_TEST_CASES = [
+    TestCase(
+        id="ST001",
+        text="Yar\u0131n film izledi. D\u00fcn kahvalt\u0131 yapt\u0131.",
+        category="story_temporal",
+        expected={
+            "has_violation": True,
+            "rule_id": "temporal_ordering"
+        },
+        description="Gelecekten sonra gecmis olamaz"
+    ),
+    TestCase(
+        id="ST002",
+        text="D\u00fcn kahvalt\u0131 yapt\u0131. Yar\u0131n film izleyecek.",
+        category="story_temporal",
+        expected={
+            "has_violation": False
+        },
+        description="Gecmis-sonra-gelecek tutarli"
+    ),
+    TestCase(
+        id="ST003",
+        text="1 hafta sonra okula gidecek. 1 hafta \u00f6nce kitap okudu.",
+        category="story_temporal",
+        expected={
+            "has_violation": True,
+            "rule_id": "temporal_ordering"
+        },
+        description="Gelecekten sonra gecmis olamaz"
+    ),
+    TestCase(
+        id="ST004",
+        text="1 hafta \u00f6nce kitap okudu. 1 hafta sonra okula gidecek.",
+        category="story_temporal",
+        expected={
+            "has_violation": False
+        },
+        description="Gecmis-sonra-gelecek tutarli"
+    ),
+]
+
 # Coreference Test Cases
 COREFERENCE_TEST_CASES = [
     TestCase(
@@ -465,6 +507,33 @@ class TestConstraintViolation:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# STORY TEMPORAL CONSISTENCY TESTS
+class TestStoryTemporalConsistency:
+    """Hikaye zaman tutarlilik testleri"""
+
+    @pytest.mark.parametrize("test_case", STORY_TEST_CASES, ids=lambda t: t.id)
+    def test_story_temporal_consistency(self, graph_builder, constraint_solver, test_case: TestCase):
+        """Hikaye geneli zaman sirasi dogru mu?"""
+        graph = graph_builder.build_from_text(test_case.text)
+        violations = constraint_solver.check_graph(graph)
+
+        expected_violation = test_case.expected["has_violation"]
+        has_violation = len(violations) > 0
+
+        if expected_violation:
+            assert has_violation, \
+                f"[{test_case.id}] Zaman ihlali tespit edilemedi: {test_case.text}"
+
+            if "rule_id" in test_case.expected and test_case.expected["rule_id"]:
+                expected_rule = test_case.expected["rule_id"]
+                found_rules = [v.rule_id for v in violations]
+                assert expected_rule in found_rules, \
+                    f"[{test_case.id}] Kural hatali: beklenen='{expected_rule}', bulunan={found_rules}"
+        else:
+            assert not has_violation, \
+                f"[{test_case.id}] Yanlis pozitif ihlal: {test_case.text}, violations={[v.rule_id for v in violations]}"
+
+
 # COREFERENCE TESTS
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -731,5 +800,9 @@ if __name__ == "__main__":
         json.dump(results, f, ensure_ascii=False, indent=2)
     
     print(f"Sonuçlar kaydedildi: {output_file}")
+
+
+
+
 
 

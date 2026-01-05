@@ -163,12 +163,21 @@ class PatternMatcher:
     
     @classmethod
     def _detect_person(cls, word: str) -> PersonType:
-        """Şahıs eki tespit et"""
+        # Person suffix detection
+        mapping = {
+            '1sg': PersonType.FIRST_SINGULAR,
+            '2sg': PersonType.SECOND_SINGULAR,
+            '3sg': PersonType.THIRD_SINGULAR,
+            '1pl': PersonType.FIRST_PLURAL,
+            '2pl': PersonType.SECOND_PLURAL,
+            '3pl': PersonType.THIRD_PLURAL,
+        }
         for person_key, pattern in cls.PERSON_PATTERNS.items():
             if re.search(pattern, word):
-                return PersonType[person_key.upper().replace('SG', '_SINGULAR').replace('PL', '_PLURAL')]
-        
-        return PersonType.THIRD_SINGULAR  # Varsayılan
+                return mapping.get(person_key, PersonType.THIRD_SINGULAR)
+
+        return PersonType.THIRD_SINGULAR  # Varsayilan
+
     
     @classmethod
     def _estimate_root(cls, word: str) -> str:
@@ -193,6 +202,13 @@ class PatternMatcher:
         word = re.sub(r'(ma|me)', '', word)
         
         return word if word else "unknown"
+
+
+
+
+
+
+
 
 
 

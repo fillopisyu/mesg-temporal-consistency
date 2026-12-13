@@ -2,22 +2,22 @@
 
 <div align="center">
 
-![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
-![TurkTemp v2](https://img.shields.io/badge/TurkTemp%20v2-330%20examples-blue.svg)
-![Gemini](https://img.shields.io/badge/Gemini-87.3%25-yellow.svg)
-![MESG](https://img.shields.io/badge/MESG-82.7%25-brightgreen.svg)
-![LLM-Free](https://img.shields.io/badge/EVIDENTIAL-LLM--Free-orange.svg)
+![Python](https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)
+![TurkTemp v2](https://img.shields.io/badge/TurkTemp%20v2-330%20examples-blue.svg?style=flat-square)
+![Gemini](https://img.shields.io/badge/Gemini-87.3%25-yellow.svg?style=flat-square)
+![MESG](https://img.shields.io/badge/MESG-82.7%25-brightgreen.svg?style=flat-square)
+![LLM-Free](https://img.shields.io/badge/EVIDENTIAL-LLM--Free-orange.svg?style=flat-square)
 
 **Türkçe Metinlerde Zamansal Tutarlılık Kontrolü**
 
-[Sonuçlar](#-benchmark-sonuçları) • [Dataset](#-turktemp-v2-dataset) • [Kurulum](#-kurulum) • [Kullanım](#-kullanım) • [Mimari](#-sistem-mimarisi)
+[Sonuçlar](#benchmark-sonuçları) • [Dataset](#turktemp-v2-dataset) • [Kurulum](#kurulum) • [Kullanım](#kullanım) • [Mimari](#sistem-mimarisi)
 
 </div>
 
 ---
 
-## 📊 Benchmark Sonuçları
+## Benchmark Sonuçları
 
 ### TurkTemp v2 - Gemini vs MESG Karşılaştırması (330 örnek)
 
@@ -28,7 +28,7 @@
 | **PRODROP** | **84.3%** (59/70) | 82.9% (58/70) | -1.4% |
 | **TOPLAM** | **87.3%** (288/330) | 82.7% (273/330) | -4.5% |
 
-> 🔥 **MESG, EVIDENTIAL'da LLM'yi geçiyor!** (Suffix-based analiz daha güvenilir)
+> **MESG, EVIDENTIAL'da LLM'yi geçiyor!** (Suffix-based analiz daha güvenilir)
 
 ### Confusion Matrix - STATE (164 örnek)
 
@@ -48,11 +48,11 @@
 
 ---
 
-## 🎯 Problem Tanımı
+## Problem Tanımı
 
 Türkçe metinlerde **zamansal tutarlılık** kontrolü 3 ana fenomeni kapsar:
 
-### 1. STATE (Durum Kalıcılığı) - %81.1 Accuracy
+### 1. STATE (Durum Kalıcılığı)
 Kalıcı durumlar (ölüm, emeklilik, mezuniyet) sonraki eylemleri kısıtlar.
 
 ```
@@ -72,7 +72,7 @@ Kalıcı durumlar (ölüm, emeklilik, mezuniyet) sonraki eylemleri kısıtlar.
    → AMBIGUOUS: Bağlama göre tutarlı olabilir
 ```
 
-### 2. EVIDENTIAL (Kanıtsallık) - %80.4 Accuracy (95 örnek)
+### 2. EVIDENTIAL (Kanıtsallık)
 Türkçe'deki `-mIş` (duyum) ve `-DI` (kesin geçmiş) kipleri arasındaki çelişkiler.
 
 ```
@@ -86,7 +86,7 @@ Türkçe'deki `-mIş` (duyum) ve `-DI` (kesin geçmiş) kipleri arasındaki çel
    → CONSISTENT: Tutarlı duyum kipi
 ```
 
-### 3. PRODROP (Özne Düşümü) - %64.0 Accuracy (71 örnek)
+### 3. PRODROP (Özne Düşümü)
 Türkçe'de özne atlandığında belirsizlik oluşur.
 
 ```
@@ -99,7 +99,7 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 
 ---
 
-## 🏗️ Sistem Mimarisi
+## Sistem Mimarisi
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -114,7 +114,7 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 │  │ • Death Detect  │  │ • Subject Det.  │  │                 │  │
 │  │ • AMBIGUOUS Det │  │                 │  │                 │  │
 │  │                 │  │                 │  │                 │  │
-│  │ Accuracy: 81.1% │  │ Accuracy: 80.4% │  │ Accuracy: 64.0% │  │
+│  │ Accuracy: 77.4% │  │ Accuracy: 91.7% │  │ Accuracy: 82.9% │  │
 │  │ LLM: Optional   │  │ LLM: NO ❌      │  │ LLM: YES ✅     │  │
 │  └─────────────────┘  └─────────────────┘  └─────────────────┘  │
 │                                                                  │
@@ -123,7 +123,7 @@ Türkçe'de özne atlandığında belirsizlik oluşur.
 
 ---
 
-## 🔧 Teknik Detaylar
+## Teknik Detaylar
 
 ### STATE Checker (`src/constraints/semantic_checker.py`)
 
@@ -195,7 +195,7 @@ result = check_evidential("Ali geldi. Gelmiş.")
 # result.reason: "Aynı fiil kökü (gel) farklı kiplerle kullanılmış..."
 ```
 
-**🔥 ÖNEMLİ: EVIDENTIAL checker tamamen LLM-FREE!**
+**ÖNEMLİ: EVIDENTIAL checker tamamen LLM-FREE!**
 
 ---
 
@@ -216,7 +216,7 @@ result = check_prodrop("Ali ve Ayşe geldi. Gitti.")
 
 ---
 
-## 📦 Kurulum
+## Kurulum
 
 ### Gereksinimler
 - Python 3.9+
@@ -243,7 +243,7 @@ cp env.template .env
 
 ---
 
-## 🚀 Kullanım
+## Kullanım
 
 ### Hızlı Başlangıç
 
@@ -273,7 +273,7 @@ python run_full_evaluation.py
 
 ---
 
-## 📁 Proje Yapısı
+## Proje Yapısı
 
 ```
 mesg-temporal-consistency/
@@ -301,7 +301,7 @@ mesg-temporal-consistency/
 
 ---
 
-## 📊 TurkTemp v2 Dataset
+## TurkTemp v2 Dataset
 
 **İlk Türkçe temporal tutarlılık benchmark'ı - Genişletilmiş Versiyon**
 
@@ -354,7 +354,7 @@ mesg-temporal-consistency/
 
 ---
 
-## 🔬 Metodoloji Notu
+## Metodoloji Notu
 
 > **Şeffaflık:** Sistem kuralları TurkTemp veri seti üzerinde iteratif olarak geliştirilmiştir. Hold-out validation veya cross-validation uygulanmamıştır. Sonuçlar bu bağlamda değerlendirilmelidir.
 
@@ -365,7 +365,7 @@ mesg-temporal-consistency/
 
 ---
 
-## 📈 Karşılaştırma: MESG vs Gemini
+## Karşılaştırma: MESG vs Gemini
 
 ### TurkTemp v2 Sonuçları (330 örnek)
 
@@ -375,11 +375,11 @@ mesg-temporal-consistency/
 | **STATE** | **86.6%** | 77.4% |
 | **EVIDENTIAL** | 90.6% | **91.7%** |
 | **PRODROP** | **84.3%** | 82.9% |
-| **Explainability** | ❌ Black-box | ✅ Kural tabanlı |
+| **Explainability** | Black-box | Kural tabanlı |
 | **Cost** | $0.01/query | **$0** |
 | **Latency** | ~500ms | **~10ms** |
-| **Offline** | ❌ | ✅ (EVIDENTIAL) |
-| **Deterministic** | ❌ | ✅ |
+| **Offline** | Hayır | Evet (EVIDENTIAL) |
+| **Deterministic** | Hayır | Evet |
 
 ### Neden MESG Hala Önemli?
 
@@ -406,7 +406,7 @@ mesg-temporal-consistency/
 
 ---
 
-## 🛠️ Geliştirme
+## Geliştirme
 
 ### Test Çalıştırma
 
@@ -430,7 +430,7 @@ StateActionIncompatibility(
 
 ---
 
-## 📚 Referanslar
+## Referanslar
 
 - [Zeyrek Turkish Morphological Analyzer](https://github.com/obulat/zeyrek)
 - [Sentence Transformers](https://www.sbert.net/)
@@ -438,20 +438,12 @@ StateActionIncompatibility(
 
 ---
 
-## 📄 Lisans
+## Lisans
 
 MIT License - Detaylar için [LICENSE](LICENSE) dosyasına bakın.
 
 ---
 
-## 👥 Katkıda Bulunanlar
+## Katkıda Bulunanlar
 
 - İşkur Proje Ekibi
-
----
-
-<div align="center">
-
-**⭐ Bu projeyi beğendiyseniz yıldız vermeyi unutmayın!**
-
-</div>

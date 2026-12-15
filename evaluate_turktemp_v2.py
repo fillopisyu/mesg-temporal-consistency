@@ -12,7 +12,9 @@ from typing import Dict, List
 from collections import defaultdict
 
 # API setup
-OPENROUTER_API_KEY = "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"
+from dotenv import load_dotenv
+load_dotenv()  # OPENROUTER_API_KEY .env dosyasından okunur
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
 
 def load_dataset(path: str = "data/datasets/turktemp_v2.json") -> List[Dict]:
     """Load TurkTemp v2 dataset"""

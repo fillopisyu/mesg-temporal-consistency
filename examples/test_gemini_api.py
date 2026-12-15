@@ -3,11 +3,15 @@ Gemini API Test - TurkTemp Evaluation
 Test script for temporal consistency detection
 """
 
+import os
+
 import google.generativeai as genai
+from dotenv import load_dotenv
 import json
 
 # Configure API
-genai.configure(api_key="AIzaSyAmS4S9AMHt0MzAP6KdPdrBEwAOslIaS0w")
+load_dotenv()  # GEMINI_API_KEY .env dosyasından okunur
+genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 
 def evaluate_with_gemini(text, model_name="gemini-2.5-flash"):
     """

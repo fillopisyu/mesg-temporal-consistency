@@ -191,7 +191,8 @@ if __name__ == "__main__":
     import json
     import os
     
-    os.environ['OPENROUTER_API_KEY'] = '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'
+    from dotenv import load_dotenv
+    load_dotenv()  # OPENROUTER_API_KEY .env dosyasından okunur
     
     print("="*70)
     print("GERÇEK DÜNYA TEST SETİ - Pattern Farklılığı ile")

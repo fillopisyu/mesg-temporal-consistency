@@ -1,10 +1,14 @@
 import json
+import os
 import google.generativeai as genai
 import time
 from collections import defaultdict
 
+from dotenv import load_dotenv
+
 # Configure Gemini API
-genai.configure(api_key="AIzaSyAmS4S9AMHt0MzAP6KdPdrBEwAOslIaS0w")
+load_dotenv()  # GEMINI_API_KEY .env dosyasından okunur
+genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 model = genai.GenerativeModel("models/gemini-2.5-flash")
 
 # Load dataset

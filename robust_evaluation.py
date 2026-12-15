@@ -18,7 +18,8 @@ from dataclasses import dataclass
 random.seed(42)
 np.random.seed(42)
 
-os.environ['OPENROUTER_API_KEY'] = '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'
+from dotenv import load_dotenv
+load_dotenv()  # OPENROUTER_API_KEY .env dosyasından okunur
 
 print("="*70)
 print("ROBUST EVALUATION: Cross-Validation + External Dataset")

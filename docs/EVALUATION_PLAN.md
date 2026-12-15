@@ -43,10 +43,12 @@ Cevap: [sadece etiket ver, açıklama yapma]
 ### Implementation
 
 ```python
+import os
+
 import google.generativeai as genai
 
 # Configure API
-genai.configure(api_key="AIzaSyAmS4S9AMHt0MzAP6KdPdrBEwAOslIaS0w")
+genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 
 def evaluate_llm(test_case, model="gemini-1.5-pro"):
     prompt = f"""

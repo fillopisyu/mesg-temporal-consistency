@@ -7,8 +7,10 @@ import sys
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Token ayarla
-os.environ["HF_TOKEN"] = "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"
+load_dotenv()  # HF_TOKEN .env dosyasından okunur
 os.environ["USE_BERT_NER"] = "true"
 
 # Proje kökünü path'e ekle
